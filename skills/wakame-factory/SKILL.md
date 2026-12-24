@@ -20,7 +20,7 @@ disable-model-invocation: true
    - 実装・修正・重い検証はすべて別スレッドへ委譲する。
    - 状態の記録先は GitHub（Issue / PR）に置く。このスレッドに PR が誤って紐付いていたら外す。
 2. **実装担当と検収担当の間で情報を遮断する**
-   - 独立検収へ渡すのは `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR}` と検収スキルのパスだけ。
+   - 独立検収へ渡すのは `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR, ORCHESTRATOR_THREAD_ID}` と検収スキル・モデル選択ルールのパスだけ。
    - 実装担当の作業報告・言い訳・PR 本文の要約は絶対に検収へ渡さない。
 3. **人間決裁待ちの上限（既定 5件）を守る**
    - 新規の実装を起動する前に、人間決裁待ちの PR 数を確認する。上限に達していたら新規着手を止めてユーザーへ通知する。
@@ -34,7 +34,7 @@ disable-model-invocation: true
 新しい司令塔スレッドを立ち上げたら、過去の引き継ぎメモを探さず次を実行して現在地を復元する：
 1. メインのチェックアウトを `git pull --ff-only` で最新化する。
 2. `gh pr list --state open` と `gh pr checks <PR>` で進行中 PR の head と CI 状態を確認する。
-3. `t3_thread_list`（`settled: false`）で稼働中の実装スレッド（題 `#<番号> <題>`）を確認する。
+3. `t3_thread_list`（`settled: false`）で稼働中の実装スレッド（題 `#<番号> <題>`）および検収スレッド（題 `Verify PR #<PR> (#<ISSUE>)`）を確認する。
 4. `list_scheduled_tasks` で定期見回りタスクを確認し、必要ならこの新スレッドへ紐付けを移す。見回りの指示文には `<SKILL_DIR>/SKILL.md` を読むよう絶対パスで書く（このスキルは自動では起動しないため）。
 
 ---
@@ -50,12 +50,13 @@ disable-model-invocation: true
   1. 未解決の依存（blocked by）がない Issue
   2. 進行中 PR と変更想定パスが衝突しない Issue
   3. 複数候補があるときは **「後ろに続く依存が多い Issue → リスク検証が先な Issue → Issue 番号が小さい順」**
-- 1 Issue = 1 スレッドで **`t3_thread_launch`** を使う（実装担当が内部でサブエージェントを使えるようにし、PR 監視とマージ時の自動 `settled` を活かすため）：
+- 1 Issue = 1 スレッドで **`t3_thread_launch`** を使う（実装担当が内部でサブエージェントを使えるようにし、PR 監視とマージ時の自動 `settled` を活かすため）。起動前に `orchestrator_capabilities` で利用可能モデルを確認し、[models.md](models.md) の `issue-owner` ルールに従って `modelSelection` を指定する：
   - `title`: `#<ISSUE_NUMBER> <Issue の題>`
+  - `modelSelection`: [models.md](models.md) の `issue-owner`（既定：`codex` / `gpt-6.3-astra` / `reasoningEffort: "medium"`、難所は `"high"`）
   - `workspaceStrategy`: `{ type: "worktree", baseRef: "origin/main", startFromOrigin: true }`（デフォルトブランチ名に合わせる）
   - 最初の指示：
     ```text
-    まず `<SKILL_DIR>/roles/issue-owner.md` を読み、その手順どおりに Issue #<ISSUE_NUMBER> を進めてください。
+    まず `<SKILL_DIR>/roles/issue-owner.md` と `<SKILL_DIR>/models.md` を読み、その手順とモデル選択ルールどおりに Issue #<ISSUE_NUMBER> を進めてください。
     報告先の司令塔スレッド ID: <ORCHESTRATOR_THREAD_ID>
     ```
 
@@ -66,12 +67,17 @@ disable-model-invocation: true
    git merge-base origin/<baseRefName> <HEAD_SHA>   # → BASE_SHA
    ```
 2. **再検収の省略**：直前に検収通過したコミットと `git patch-id` が一致する純粋な rebase なら、フル検収を省き新 `HEAD_SHA` の CI 緑だけ確認してよい。
-3. `orchestrator_capabilities` で利用可能モデルを確認し、実装担当と**別系統のモデル**で `delegate_task`（`isolation: "worktree"`, `role: "review"`, `mode: "async"`）を起動する。
+3. `orchestrator_capabilities` で利用可能モデルを確認し、[models.md](models.md) の `break-and-verify` ルールに従って、実装担当と**別系統のモデル**（既定：`antigravity` / `gemini-4-neon` / `thought_level: "medium"`、難所・高リスク・再検収は `"high"`）で **`t3_thread_launch`** を起動する（検収スレッド内部から複数プロバイダの `delegate_task` を並列起動できるようにするため）：
+   - `title`: `Verify PR #<PR_NUMBER> (#<ISSUE_NUMBER>)`
+   - `modelSelection`: [models.md](models.md) の `break-and-verify` 本体
+   - `workspaceStrategy`: `{ type: "worktree", baseRef: "origin/<baseRefName>", startFromOrigin: true }`
+   - `notifyOnCompletion`: `true`
 
 #### 独立検収へ渡すプロンプト（これ以外の文脈は渡さない）
 ```text
-まず `<SKILL_DIR>/../break-and-verify/SKILL.md` を読み、その手順とルールに厳密に従って独立検収を実行してください。
+まず `<SKILL_DIR>/../break-and-verify/SKILL.md` と `<SKILL_DIR>/models.md` を読み、その手順とモデル選択ルールに厳密に従って独立検収を実行してください。
 PR ブランチへの commit / push、PR へのコメント、マージは行わないでください。
+完了したら最終返答フォーマットを `ORCHESTRATOR_THREAD_ID` へ `t3_thread_send` で送信してください。
 
 - REPO: <REPO_PATH>
 - ISSUE: #<ISSUE_NUMBER>
@@ -79,6 +85,7 @@ PR ブランチへの commit / push、PR へのコメント、マージは行わ
 - BASE_SHA: <40文字SHA>
 - HEAD_SHA: <40文字SHA>
 - OUT_DIR: <一時出力ディレクトリ絶対パス（worktreeの外）>
+- ORCHESTRATOR_THREAD_ID: <ORCHESTRATOR_THREAD_ID>
 ```
 
 ### 4. 独立検収の結果を処理する
