@@ -18,11 +18,11 @@ async function writeText(filePath: string, content: string): Promise<void> {
 }
 
 function usage(): string {
-  return `wakame-factory (wf) — Assurance-first verification runner
+  return `wakame-factory (wf) — Validation & Verification runner
 
 Commands:
   wf observe --repo <path> --base <ref> --head <ref> [--policy <json>] [--run-check] [--out <json>]
-  wf probe   --repo <path> --head <ref> --id <id> --title <title> --kind <kind> --cmd <shell> [--promote <note>] [--out <json>]
+  wf probe   --repo <path> --head <ref> --id <id> --title <title> --kind <kind> --cmd <shell> [--scope introduced|preexisting] [--base-repro <ref>] [--promote <note>] [--out <json>]
   wf card    --observation <obs.json> --card <card.json> [--probe <probe.json> ...] [--out <card.html>] [--json-out <validated.json>]
 
 Probe kinds: adversarial | browser | concurrency | compat | benchmark | contract`;
@@ -71,6 +71,8 @@ async function cmdProbe(args: string[]) {
       title: { type: 'string' },
       kind: { type: 'string', default: 'adversarial' },
       cmd: { type: 'string' },
+      scope: { type: 'string' },
+      'base-repro': { type: 'string' },
       promote: { type: 'string' },
       out: { type: 'string' },
     },
@@ -85,6 +87,9 @@ async function cmdProbe(args: string[]) {
     title: values.title,
     kind: values.kind as ProbeRun['kind'],
     command: values.cmd,
+    findingScope:
+      values.scope === 'preexisting' || values.scope === 'introduced' ? values.scope : undefined,
+    baseReproRef: values['base-repro'],
     promoteToRepoTest: values.promote,
   });
   const json = `${JSON.stringify(probe, null, 2)}\n`;
@@ -93,7 +98,7 @@ async function cmdProbe(args: string[]) {
   } else {
     process.stdout.write(json);
   }
-  if (probe.status === 'fail') process.exitCode = 1;
+  if (probe.status === 'fail' && probe.findingScope !== 'preexisting') process.exitCode = 1;
   if (probe.status === 'blocked_env') process.exitCode = 77;
 }
 

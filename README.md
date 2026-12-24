@@ -1,51 +1,52 @@
 # wakame-factory
 
-T3 Code × GitHub 上で動かす、**Assurance-first（判断から逆向きにたどる）** な Software Factory の最小ツールキット。
+T3 Code × GitHub 上で動かす、**Validation × Verification 二層構造**の Software Factory 最小ツールキット。
 
-PRを量産する工場ではなく、**「機械で確かめられることは人間に上げる前に全部確かめ切り、人間には本当に人間しか決められない意思決定（トレードオフ・ポリシー・手触り・不可逆の引き受け）だけを届ける」**ための薄い基盤とスキル群です。
+PRを量産する工場でも、単なるバグハンターでもなく、**「① Validation（元の要求・要件を実物で満たしているか）を人間判断の主役に置き、② Verification（壊れていないか・退行していないか）は機械が裏で100%背負い切る」**ための薄い基盤とスキル群です。
 
 ## 設計原則（譲ってはいけない条件）
 
-1. **権限の非対称性**：実装エージェントはマージ・ゲート定義変更・受入条件改変を行わない。
-2. **合格条件の先行固定と独立性**：実装より先に約束を固定し、検証側はPR本文ではなく「約束＋`base..head SHA`」から独立に検証する。
-3. **証拠の由来と鮮度（SHA固定）**：証拠はAIの作文ではなく、`wf observe` / `wf probe` が対象 `headSha` の隔離 worktree 上で実行・観測した事実。SHAが一致しないカードは `wf card` が機械的に拒否する。
-4. **逃げ道としての「確かめていないこと欄」を置かない**：既存テストに無い項目は、検証側がその場でプローブ（property test・並列負荷・headless Chrome CDP等）を書いて `wf probe` で確かめ切る。物理的に環境上実行不能な場合だけ `blocked_env`（exit 77）として分離する。
-5. **反例は人間に見せない（`bounce_to_impl`）**：チェックや独立プローブが1件でも失敗したカードは `wf card` が強制的に `bounce_to_impl`（exit 2）へ落とし、再現可能な反例つきで実装へ返す。
-6. **今回の仕事が次回の仕事を減らす**：有効だった独立プローブは `promotionCandidates` として恒久テスト昇格候補に残す。
+1. **Validation を主役、Verification を門番に分ける**：判断カードの上段には「元の要求原文・要件充足表・Before/After 実物証跡・人間が決めるトレードオフ」を置き、壊れていないことの機械検証（Verification）は通っていれば薄く、落ちたときだけ大きく出す。
+2. **要件未充足（`gap`）も退行も同じ重みで自動差し戻し（`bounce_to_impl`）**：要件が1つでも欠けていれば、`pnpm check` が緑でも `wf card` は `exit 2` で差し戻す。
+3. **「今回導入の退行」と「BASE 既存バグ」を分離する**：独立プローブで反例が出た場合、`baseSha` でも同一再現するスコープ外の既存バグだけは `--scope preexisting --base-repro <baseSha>` で分離し、今回PRを止めずに「別Issue起票候補（Cの入口）」へ流す（`baseSha` 一致がなければ機械的に拒否）。
+4. **証拠の由来と鮮度（SHA固定）＆ 逃げ道ゼロ**：証拠はAIの作文ではなく、`wf observe` / `wf probe` が隔離 worktree 上で対象 `headSha` に対して実測した事実。機械で確かめられるものは `chrome-headless-shell` や並列・property プローブで全部確かめ切る（物理的に不能な場合のみ `blocked_env` / exit 77）。
+5. **親リポを汚さない隔離**：worktree で親リポの `node_modules` を symlink 共有しない。ブラウザプローブは `chrome-headless-shell` を優先し、macOS のデフォルトブラウザ確認ダイアログを出さない。
+6. **今回の仕事が次回の仕事を減らす**：有効だった独立プローブは `promotionCandidates`、見つかった既存バグは `preexistingBugs` として次回資産へ還流する。
 
 ## 構成
 
-- `src/schema.ts` — ポリシー・観測結果・プローブ結果・判断カードの Zod スキーマとハード検証（SHA一致・反例遮断・環境ブロック判定）
-- `src/observe.ts` — `base..head` の差分解析（Layer A/B/C 機械判定・保護ゲート変更のdiff抽出・テスト増減・隔離 worktree での `checkCommand` 実行）
-- `src/probe.ts` — 隔離 worktree 上で `headSha` 固定の独立プローブを実行し構造化結果を生成
-- `src/render.ts` — T3 Code `html_render` 対応の判断カード HTML レンダラー
+- `src/schema.ts` — Policy / Observation / Probe / DecisionCard (v2) の Zod スキーマとハード検証
+- `src/observe.ts` — `base..head` の差分解析（Layer判定・ゲート改変diff抽出・テスト増減・隔離 worktree での `checkCommand` 実行）
+- `src/probe.ts` — `headSha` 固定の隔離 worktree プローブ実行（`chrome-headless-shell` 自動検出＆環境変数注入）
+- `src/render.ts` — T3 Code `html_render` 対応の2層判断カード HTML レンダラー（Before/After 画像・テキスト対応）
 - `src/cli.ts` / `bin/wf.mjs` — `wf observe` / `wf probe` / `wf card` CLI
-- `skills/define-promise/SKILL.md` — 「約束を作る」スキル
-- `skills/break-and-verify/SKILL.md` — 「壊し切って確かめ切る」スキル
-- `policies/agent-whiteboard.json` — 最初の対象リポジトリ用ポリシー定義
+- `skills/define-promise/SKILL.md` — 要求・要件（Validation）と不変条件（Verification）を実装前に固定するスキル
+- `skills/break-and-verify/SKILL.md` — 要求突合＋Before/After採取＋壊し切りプローブを行う独立スキル
+- `policies/agent-whiteboard.json` — `agent-whiteboard` 用ポリシー定義
 
 ## 使い方
 
 ```bash
-# 1. base..head の決定論的観測（任意で --run-check）
+# 1. base..head の決定論的観測
 pnpm wf observe \
   --repo ../agent-whiteboard \
-  --base acb3ec3 \
-  --head d0ea58b \
+  --base <base-sha> \
+  --head <head-sha> \
   --policy policies/agent-whiteboard.json \
+  --run-check \
   --out .wf-tmp/obs.json
 
-# 2. headSha 固定の独立プローブ実行（終了コード: 0=pass, 77=blocked_env, その他=fail）
+# 2. headSha 固定の独立プローブ実行（0=pass, 77=blocked_env, その他=fail）
 pnpm wf probe \
   --repo ../agent-whiteboard \
-  --head d0ea58b \
+  --head <head-sha> \
   --id elbow-prop \
   --title "折れ線ドラッグ不変条件プローブ" \
   --kind adversarial \
   --cmd "node ./my-probe.mjs" \
   --out .wf-tmp/probe-elbow.json
 
-# 3. 観測＋プローブ＋判断入力を機械検証して判断カードHTMLを生成
+# 3. Validation × Verification を機械検証し、判断カード HTML を出力
 pnpm wf card \
   --observation .wf-tmp/obs.json \
   --card .wf-tmp/card.json \

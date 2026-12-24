@@ -91,6 +91,8 @@ export const ProbeRunSchema = z.object({
   executedAt: z.string().datetime(),
   exitCode: z.number().int(),
   status: z.enum(['pass', 'fail', 'blocked_env']),
+  findingScope: z.enum(['introduced', 'preexisting']).default('introduced'),
+  baseShaReproduced: ShaSchema.optional(),
   durationMs: z.number().int().nonnegative(),
   summary: z.string().min(1),
   counterexamples: z.array(z.string()).default([]),
@@ -99,6 +101,22 @@ export const ProbeRunSchema = z.object({
 });
 
 export type ProbeRun = z.infer<typeof ProbeRunSchema>;
+
+export const RequirementCheckSchema = z.object({
+  id: z.string().min(1),
+  requirement: z.string().min(1),
+  status: z.enum(['met', 'partial', 'gap', 'scope_cut']),
+  evidence: z.string().min(1),
+  note: z.string().optional(),
+});
+
+export const ArtifactSchema = z.object({
+  kind: z.enum(['image', 'text', 'before_after_image', 'before_after_text']),
+  title: z.string().min(1),
+  caption: z.string().optional(),
+  before: z.string().optional(),
+  after: z.string().min(1),
+});
 
 export const ClaimRowSchema = z.object({
   claim: z.string().min(1),
@@ -109,22 +127,33 @@ export const ClaimRowSchema = z.object({
 });
 
 export const HumanDecisionSchema = z.object({
-  kind: z.enum(['tradeoff', 'policy', 'taste', 'irreversibility']),
+  kind: z.enum(['tradeoff', 'policy', 'taste', 'irreversibility', 'requirement_fit']),
   question: z.string().min(1),
   context: z.string().min(1),
   options: z.array(z.string().min(1)).min(2).optional(),
   defaultPosition: z.string().optional(),
 });
 
+export const PreexistingBugSchema = z.object({
+  title: z.string().min(1),
+  repro: z.string().min(1),
+  baseSha: ShaSchema,
+  suggestedIssueTitle: z.string().optional(),
+});
+
 export const DecisionCardInputSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   baseSha: ShaSchema,
   headSha: ShaSchema,
   decision: z.string().min(1),
+  originalRequest: z.string().min(1),
   scope: z.string().min(1),
   reversibility: z.string().min(1),
+  requirements: z.array(RequirementCheckSchema).min(1),
+  artifacts: z.array(ArtifactSchema).default([]),
   claims: z.array(ClaimRowSchema).min(1),
   humanDecisions: z.array(HumanDecisionSchema).default([]),
+  preexistingBugs: z.array(PreexistingBugSchema).default([]),
   blockedEnvironmentReasons: z.array(z.string().min(1)).default([]),
   promotionCandidates: z.array(z.string().min(1)).default([]),
 });
@@ -140,6 +169,7 @@ export interface ValidatedDecisionCard {
   rollbackTriggerRequired: boolean;
   observation: ObservationReport;
   probes: ProbeRun[];
+  preexistingProbes: ProbeRun[];
   card: DecisionCardInput;
 }
 
@@ -165,22 +195,47 @@ export function validateDecisionCard(
       );
     }
   }
+  for (const bug of card.preexistingBugs) {
+    if (bug.baseSha !== observation.baseSha) {
+      throw new Error(
+        `Invalid preexistingBug "${bug.title}": baseSha (${bug.baseSha}) !== observation.baseSha (${observation.baseSha})`,
+      );
+    }
+  }
 
   const bounceReasons: string[] = [];
   const blockedReasons: string[] = [...card.blockedEnvironmentReasons];
+  const preexistingProbes: ProbeRun[] = [];
 
+  // Validation hard gate: an unmet requirement ("gap") blocks human approval
+  for (const req of card.requirements) {
+    if (req.status === 'gap') {
+      bounceReasons.push(`Requirement gap [${req.id}]: ${req.requirement} (${req.evidence})`);
+    }
+  }
+
+  // Verification hard gate: repo check must pass
   if (observation.checkRun && !observation.checkRun.passed) {
     bounceReasons.push(
       `Repo check "${observation.checkRun.command}" failed (exit ${observation.checkRun.exitCode}).`,
     );
   }
 
+  // Verification probes: separate introduced regressions from baseSha-verified preexisting bugs
   for (const probe of probes) {
     if (probe.status === 'fail') {
-      const count = probe.counterexamples.length;
-      bounceReasons.push(
-        `Probe "${probe.title}" failed${count > 0 ? ` (${count} counterexample${count > 1 ? 's' : ''})` : ''}: ${probe.summary}`,
-      );
+      if (probe.findingScope === 'preexisting' && probe.baseShaReproduced === observation.baseSha) {
+        preexistingProbes.push(probe);
+      } else {
+        const count = probe.counterexamples.length;
+        const scopeNote =
+          probe.findingScope === 'preexisting'
+            ? ' [claimed preexisting without baseSha reproduction]'
+            : '';
+        bounceReasons.push(
+          `Probe "${probe.title}" failed${count > 0 ? ` (${count} counterexample${count > 1 ? 's' : ''})` : ''}${scopeNote}: ${probe.summary}`,
+        );
+      }
     } else if (probe.status === 'blocked_env') {
       blockedReasons.push(`Probe "${probe.title}" blocked by environment: ${probe.summary}`);
     }
@@ -188,7 +243,7 @@ export function validateDecisionCard(
 
   for (const claim of card.claims) {
     if (claim.status === 'fail') {
-      bounceReasons.push(`Claim failed: ${claim.claim} (${claim.after})`);
+      bounceReasons.push(`Verification claim failed: ${claim.claim} (${claim.after})`);
     }
   }
 
@@ -202,7 +257,9 @@ export function validateDecisionCard(
     verdict = 'blocked_env';
     verdictReasons = blockedReasons;
   } else {
-    verdictReasons = ['All deterministic checks and probes passed for this exact head SHA.'];
+    verdictReasons = [
+      'Requirements matched and all introduced-change verification checks passed for this exact head SHA.',
+    ];
   }
 
   const rollbackTriggerRequired =
@@ -216,6 +273,7 @@ export function validateDecisionCard(
     rollbackTriggerRequired,
     observation,
     probes,
+    preexistingProbes,
     card,
   };
 }

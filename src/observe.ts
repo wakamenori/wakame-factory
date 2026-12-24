@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -79,24 +78,8 @@ export async function withDetachedWorktree<T>(
   const wtDir = path.join(workDir, 'checkout');
   git(repoPath, ['worktree', 'add', '--quiet', '--detach', wtDir, headSha]);
   try {
-    // Share node_modules read-only when lockfile matches HEAD so checks run fast without mutating repo
-    const repoNodeModules = path.join(repoPath, 'node_modules');
-    const wtNodeModules = path.join(wtDir, 'node_modules');
-    if (existsSync(repoNodeModules) && !existsSync(wtNodeModules)) {
-      const lockDiff = git(repoPath, [
-        'diff',
-        '--name-only',
-        headSha,
-        'HEAD',
-        '--',
-        'pnpm-lock.yaml',
-        'package-lock.json',
-        'yarn.lock',
-      ]);
-      if (!lockDiff) {
-        await symlink(repoNodeModules, wtNodeModules);
-      }
-    }
+    // Never symlink parent repo's node_modules: package managers like pnpm mutate
+    // symlinked node_modules in-place and corrupt the parent checkout after worktree removal.
     return await fn(wtDir);
   } finally {
     try {

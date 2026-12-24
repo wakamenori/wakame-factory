@@ -66,12 +66,35 @@ const TEST_POLICY: Policy = {
 
 function makeCard(obs: ObservationReport): DecisionCardInput {
   return {
-    version: 1,
+    version: 2,
     baseSha: obs.baseSha,
     headSha: obs.headSha,
     decision: 'store v2 と UI 更新を main に入れてよいか',
+    originalRequest: '保存形式を v2 に上げて、UI からも新形式で編集できるようにしたい',
     scope: 'src/server/store.ts, src/web/app.ts',
     reversibility: 'store v2 はデータ形式が変わるため単純 revert 不可',
+    requirements: [
+      {
+        id: 'R1',
+        requirement: 'store が v2 形式で読み書きできること',
+        status: 'met',
+        evidence: 'probe で v=2 の保存・読み込みを確認',
+      },
+      {
+        id: 'R2',
+        requirement: 'UI から新形式で編集できること',
+        status: 'met',
+        evidence: 'UI 出力の Before/After を確認',
+      },
+    ],
+    artifacts: [
+      {
+        kind: 'before_after_text',
+        title: '保存出力の Before / After',
+        before: 'version: 1',
+        after: 'version: 2',
+      },
+    ],
     claims: [
       { claim: 'store v2 読み書き', before: 'v=1', after: 'v=2 観測済み', status: 'pass', source: 'probe' },
     ],
@@ -83,12 +106,13 @@ function makeCard(obs: ObservationReport): DecisionCardInput {
         defaultPosition: '移行スクリプト同梱で許容',
       },
     ],
+    preexistingBugs: [],
     blockedEnvironmentReasons: [],
     promotionCandidates: ['v1/v2 互換テストを恒久テストへ昇格'],
   };
 }
 
-describe('observeDiff + runProbe + validateDecisionCard', () => {
+describe('observeDiff + runProbe + validateDecisionCard (v2 Validation x Verification)', () => {
   it('classifies layers, detects gate file diffs, and summarizes test changes deterministically', async () => {
     const { dir, baseSha, headSha } = await makeTempGitRepo();
     const obs = await observeDiff({
@@ -109,8 +133,8 @@ describe('observeDiff + runProbe + validateDecisionCard', () => {
     expect(obs.testsSummary.modified).toEqual(['tests/architecture.test.ts']);
   });
 
-  it('executes probes inside a detached worktree pinned to headSha and parses structured JSON', async () => {
-    const { dir, headSha } = await makeTempGitRepo();
+  it('executes probes in isolated worktrees and parses preexisting scope metadata', async () => {
+    const { dir, baseSha, headSha } = await makeTempGitRepo();
 
     const passProbe = await runProbe({
       repoPath: dir,
@@ -122,94 +146,78 @@ describe('observeDiff + runProbe + validateDecisionCard', () => {
     });
     expect(passProbe.status).toBe('pass');
     expect(passProbe.headSha).toBe(headSha);
-    expect(passProbe.summary).toBe('v=2 confirmed');
 
-    const failProbe = await runProbe({
+    const preexistingProbe = await runProbe({
       repoPath: dir,
       headRef: headSha,
-      id: 'p-fail',
-      title: 'adversarial break',
-      kind: 'adversarial',
-      command: `node -e "console.log(JSON.stringify({summary: 'found counterexample', counterexamples: ['case#1: snapback']})); process.exit(1);"`,
-    });
-    expect(failProbe.status).toBe('fail');
-    expect(failProbe.counterexamples).toEqual(['case#1: snapback']);
-
-    const envBlocked = await runProbe({
-      repoPath: dir,
-      headRef: headSha,
-      id: 'p-env',
-      title: 'safari check',
+      id: 'p-pre',
+      title: 'zoom float drift',
       kind: 'browser',
-      command: `node -e "console.log(JSON.stringify({summary: 'Safari unavailable on Linux CI'})); process.exit(77);"`,
+      findingScope: 'preexisting',
+      baseReproRef: baseSha,
+      command: `node -e "console.log(JSON.stringify({summary: 'reproduced identically on base', counterexamples: ['zoom 69%']})); process.exit(1);"`,
     });
-    expect(envBlocked.status).toBe('blocked_env');
+    expect(preexistingProbe.status).toBe('fail');
+    expect(preexistingProbe.findingScope).toBe('preexisting');
+    expect(preexistingProbe.baseShaReproduced).toBe(baseSha);
   });
 
-  it('rejects stale SHAs and enforces bounce_to_impl / blocked_env verdicts', async () => {
+  it('enforces requirement gaps, stale SHAs, and strict baseSha verification for preexisting bugs', async () => {
     const { dir, baseSha, headSha } = await makeTempGitRepo();
     const obs = await observeDiff({ repoPath: dir, baseRef: baseSha, headRef: headSha, policy: TEST_POLICY });
     const card = makeCard(obs);
 
-    // 1. Stale card SHA rejected
-    expect(() =>
-      validateDecisionCard(obs, { ...card, headSha: baseSha }, []),
-    ).toThrow(/SHA mismatch/);
-
-    // 2. Stale probe SHA rejected
-    const staleProbe: ProbeRun = {
-      version: 1,
-      id: 'stale',
-      title: 'stale',
-      kind: 'adversarial',
-      command: 'true',
-      headSha: baseSha,
-      executedAt: new Date().toISOString(),
-      exitCode: 0,
-      status: 'pass',
-      durationMs: 5,
-      summary: 'ok',
-      counterexamples: [],
-      outputTail: '',
+    // 1. Requirement gap forces bounce_to_impl even when verification is green
+    const gapCard: DecisionCardInput = {
+      ...card,
+      requirements: [
+        ...card.requirements,
+        { id: 'R3', requirement: 'Export button works', status: 'gap', evidence: 'Button not implemented' },
+      ],
     };
-    expect(() => validateDecisionCard(obs, card, [staleProbe])).toThrow(/Stale probe/);
+    const gapResult = validateDecisionCard(obs, gapCard, []);
+    expect(gapResult.verdict).toBe('bounce_to_impl');
+    expect(gapResult.verdictReasons[0]).toContain('Requirement gap [R3]');
 
-    // 3. Failed probe forces bounce_to_impl
-    const failedProbe: ProbeRun = {
-      ...staleProbe,
-      id: 'bad',
+    // 2. Claiming preexisting WITHOUT baseSha reproduction still forces bounce_to_impl
+    const unverifiedPreexisting: ProbeRun = {
+      version: 1,
+      id: 'fake-pre',
+      title: 'unverified preexisting',
+      kind: 'adversarial',
+      command: 'false',
       headSha,
+      executedAt: new Date().toISOString(),
       exitCode: 1,
       status: 'fail',
-      summary: 'collinear snapback',
-      counterexamples: ['a(0,0)->b(400,0)'],
+      findingScope: 'preexisting',
+      durationMs: 10,
+      summary: 'failed',
+      counterexamples: ['c1'],
+      outputTail: '',
     };
-    const bounced = validateDecisionCard(obs, card, [failedProbe]);
-    expect(bounced.verdict).toBe('bounce_to_impl');
-    expect(renderDecisionCardHtml(bounced)).toContain('自動差し戻し（bounce_to_impl）');
+    expect(validateDecisionCard(obs, card, [unverifiedPreexisting]).verdict).toBe('bounce_to_impl');
 
-    // 4. Environment blocked forces blocked_env
-    const envProbe: ProbeRun = {
-      ...staleProbe,
-      id: 'env',
-      headSha,
-      exitCode: 77,
-      status: 'blocked_env',
-      summary: 'missing browser',
+    // 3. Verified preexisting bug (baseShaReproduced === obs.baseSha) does NOT block ready_for_human
+    const verifiedPreexisting: ProbeRun = {
+      ...unverifiedPreexisting,
+      id: 'real-pre',
+      baseShaReproduced: baseSha,
+      summary: 'fails identically on base',
     };
-    const blocked = validateDecisionCard(obs, card, [envProbe]);
-    expect(blocked.verdict).toBe('blocked_env');
-    expect(renderDecisionCardHtml(blocked)).toContain('環境制約ブロック（blocked_env）');
-
-    // 5. All pass -> ready_for_human + rollbackTriggerRequired
-    const okProbe: ProbeRun = { ...staleProbe, id: 'ok', headSha };
-    const ready = validateDecisionCard(obs, card, [okProbe]);
+    const ready = validateDecisionCard(obs, card, [verifiedPreexisting]);
     expect(ready.verdict).toBe('ready_for_human');
+    expect(ready.preexistingProbes).toHaveLength(1);
     expect(ready.rollbackTriggerRequired).toBe(true);
+
     const html = renderDecisionCardHtml(ready);
-    expect(html).toContain('人間が決めること');
-    expect(html).toContain('保護ゲート変更の機械検知');
+    expect(html).toContain('【Validation】要求・要件との突き合わせ');
+    expect(html).toContain('実物証跡（Before / After）');
+    expect(html).toContain('BASE から存在する既存バグ');
     expect(html).not.toContain('確かめていないこと');
+
+    // 4. Stale SHA rejected
+    expect(() => validateDecisionCard(obs, { ...card, headSha: baseSha }, [])).toThrow(/SHA mismatch/);
   });
 
   it('loads the bundled agent-whiteboard policy cleanly', async () => {

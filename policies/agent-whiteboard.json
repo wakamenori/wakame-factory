@@ -1,6 +1,6 @@
 {
   "name": "agent-whiteboard",
-  "checkCommand": "pnpm check",
+  "checkCommand": "pnpm install --frozen-lockfile --offline --silent && pnpm check",
   "layers": [
     {
       "id": "layer-a",
