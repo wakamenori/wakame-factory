@@ -1,0 +1,25 @@
+{
+  "name": "wakame-factory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Assurance-first Software Factory toolkit for T3 Code and GitHub",
+  "type": "module",
+  "bin": {
+    "wf": "./bin/wf.mjs"
+  },
+  "scripts": {
+    "wf": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}
