@@ -44,11 +44,19 @@ export function parseIssueBody(title: string, body: string): Omit<IssueSpec, 'nu
   const trimmedBody = body.trim();
   const goalSection = extractSection(
     trimmedBody,
-    /^#{1,3}\s+(何がしたかったのか|要求|目的|背景|Goal|Why)/i,
+    /^#{1,3}\s+(何がしたいのか|何がしたかったのか|要求|目的|背景|Goal|Why)/i,
   );
   const reqSection = extractSection(
     trimmedBody,
-    /^#{1,3}\s+(どういう要件|要件|Requirements|Acceptance)/i,
+    /^#{1,3}\s+(どういう要件|要件|Requirements)/i,
+  );
+  const acceptanceSection = extractSection(
+    trimmedBody,
+    /^#{1,3}\s+(受け?入れ条件|受入条件|Acceptance(\s+Criteria)?)/i,
+  );
+  const tradeoffSection = extractSection(
+    trimmedBody,
+    /^#{1,3}\s+(受け?入れるトレードオフ|トレードオフ|Tradeoffs|Accepted\s+Tradeoffs)/i,
   );
   const nonGoalSection = extractSection(
     trimmedBody,
@@ -80,6 +88,8 @@ export function parseIssueBody(title: string, body: string): Omit<IssueSpec, 'nu
     title,
     goal,
     requirements,
+    acceptanceCriteria: parseBulletLines(acceptanceSection),
+    acceptedTradeoffs: parseBulletLines(tradeoffSection),
     nonGoals: parseBulletLines(nonGoalSection),
     invariants: parseBulletLines(invariantSection),
     rawBody: trimmedBody,

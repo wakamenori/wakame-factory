@@ -116,6 +116,8 @@ export const IssueSpecSchema = z.object({
       }),
     )
     .min(1),
+  acceptanceCriteria: z.array(z.string()).default([]),
+  acceptedTradeoffs: z.array(z.string()).default([]),
   nonGoals: z.array(z.string()).default([]),
   invariants: z.array(z.string()).default([]),
   rawBody: z.string().default(''),

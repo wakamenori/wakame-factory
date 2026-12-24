@@ -27,7 +27,7 @@ description: Persistent single-thread Brain/Coordinator for wakame-factory in T3
 ## 運用フロー
 
 ### 1. 対話 → Issue 起票（入口）
-- 人間から雑な相談・課題を受けたら、[../define-promise/SKILL.md](../define-promise/SKILL.md) に従って対話で **①要求（何がしたかったか）** と **②要件（`R1..Rn`・対象外・不変条件）** を固め、`gh issue create` で Issue を起票する。
+- 人間から雑な相談・課題を受けたら、[../define-promise/SKILL.md](../define-promise/SKILL.md) に従って対話で **①要求（何がしたいのか）** と **②要件（`R1..Rn`・受け入れ条件・受け入れるトレードオフ・対象外・壊れてはいけないこと）** を固め、`gh issue create` で Issue を起票する。
 
 ### 2. 競合・順序チェック → 実装 Owner 起動（1 Issue = 1 Owner）
 - 複数 Issue を並列に流す前に、変更想定領域の衝突を確認する。

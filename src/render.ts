@@ -345,7 +345,7 @@ export function renderShippingSheetHtml(sheet: AssembledShippingSheet): string {
 
   <div class="step">
     <div class="step-head">
-      <div class="step-title">① 何がしたかったのか（要求）</div>
+      <div class="step-title">① 何がしたいのか（要求）</div>
       <span class="tag">${issueRef} から直読み</span>
     </div>
     <div class="goal-box">${esc(issue.goal)}</div>
@@ -353,12 +353,22 @@ export function renderShippingSheetHtml(sheet: AssembledShippingSheet): string {
 
   <div class="step">
     <div class="step-head">
-      <div class="step-title">② どういう要件を設定したか（要件・対象外）</div>
+      <div class="step-title">② どういう要件・条件を設定したか</div>
       <span class="tag">${issue.requirements.length}要件</span>
     </div>
     <ul class="req-list">
       ${issue.requirements.map((r) => `<li><span class="mono">${esc(r.id)}</span>：${esc(r.text)}</li>`).join('')}
     </ul>
+    ${
+      issue.acceptanceCriteria.length > 0
+        ? `<div class="non-goals"><strong>受け入れ条件：</strong>${issue.acceptanceCriteria.map(esc).join(' ／ ')}</div>`
+        : ''
+    }
+    ${
+      issue.acceptedTradeoffs.length > 0
+        ? `<div class="non-goals"><strong>受け入れるトレードオフ：</strong>${issue.acceptedTradeoffs.map(esc).join(' ／ ')}</div>`
+        : ''
+    }
     ${
       issue.nonGoals.length > 0
         ? `<div class="non-goals"><strong>対象外（作らないこと）：</strong>${issue.nonGoals.map(esc).join(' ／ ')}</div>`

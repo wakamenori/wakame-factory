@@ -67,12 +67,18 @@ const TEST_POLICY: Policy = {
   testPatterns: ['^tests/'],
 };
 
-const SAMPLE_ISSUE_BODY = `## 何がしたかったのか（要求）
+const SAMPLE_ISSUE_BODY = `## 何がしたいのか（要求）
 保存形式を v2 へ上げ、UI からも新形式で迷わず編集できる状態にしたい。
 
 ## 要件
 - R1: store が v2 形式で読み書きできること
 - R2: UI から新形式で編集できること
+
+## 受け入れ条件
+- v2 で保存したボードを再読込してもデータが欠損しないこと
+
+## 受け入れるトレードオフ
+- v2 保存後のファイルは旧 v1 バイナリでは読めないことを許容する
 
 ## 対象外
 - v1 からの自動オンライン移行
@@ -124,12 +130,18 @@ function makeAssessment(obs: ObservationReport): AssessmentInput {
 }
 
 describe('parseIssueBody', () => {
-  it('extracts structured goal, R1..Rn requirements, non-goals, and invariants from Issue markdown', () => {
+  it('extracts structured goal, R1..Rn requirements, acceptance criteria, tradeoffs, non-goals, and invariants', () => {
     const parsed = parseIssueBody('v2 store と UI 編集', SAMPLE_ISSUE_BODY);
     expect(parsed.goal).toContain('保存形式を v2 へ上げ');
     expect(parsed.requirements).toEqual([
       { id: 'R1', text: 'store が v2 形式で読み書きできること' },
       { id: 'R2', text: 'UI から新形式で編集できること' },
+    ]);
+    expect(parsed.acceptanceCriteria).toEqual([
+      'v2 で保存したボードを再読込してもデータが欠損しないこと',
+    ]);
+    expect(parsed.acceptedTradeoffs).toEqual([
+      'v2 保存後のファイルは旧 v1 バイナリでは読めないことを許容する',
     ]);
     expect(parsed.nonGoals).toEqual(['v1 からの自動オンライン移行']);
     expect(parsed.invariants).toEqual(['既存テストとアーキテクチャ境界を破らない']);
@@ -240,8 +252,10 @@ describe('observeDiff + runProbe + assembleShippingSheet (v3 4-Question Sheet)',
     expect(ready.rollbackTriggerRequired).toBe(true);
 
     const html = renderShippingSheetHtml(ready);
-    expect(html).toContain('① 何がしたかったのか（要求）');
-    expect(html).toContain('② どういう要件を設定したか（要件・対象外）');
+    expect(html).toContain('① 何がしたいのか（要求）');
+    expect(html).toContain('② どういう要件・条件を設定したか');
+    expect(html).toContain('受け入れ条件：');
+    expect(html).toContain('受け入れるトレードオフ：');
     expect(html).toContain('③ その要件は実際に満たされているか（達成確認）');
     expect(html).toContain('④ 副作用はないか（影響・退行・可逆性）');
     expect(html).toContain('Issue #42');

@@ -6,7 +6,7 @@ T3 Code × GitHub 上で動かす、**出荷判定書（Shipping Decision Sheet�
 
 ## コア構造（情報の置き場分離 × 4段の出荷判定）
 
-- **① 何がしたかったのか（要求）** ＆ **② どういう要件を設定したか（要件・対象外）**：**GitHub Issue** に置く（対話で固めて起票し、`wf sheet` が `gh` で直読みする）。
+- **① 何がしたいのか（要求）** ＆ **② 要件・受け入れ条件・受け入れるトレードオフ**：**GitHub Issue** に置く（対話で固めて起票し、`wf sheet` が `gh` で直読みする）。
 - **③ 要件は実際に満たされているか（達成確認）**：全要件（`R1..Rn`）の実機判定 ＋ Before/After 実物証跡（スクショ・実出力）。1つでも未充足（`gap`）があれば自動差し戻し（`bounce_to_impl`）。
 - **④ 副作用はないか（影響・退行・可逆性）**：`wf observe`（Layer A/B/C・保護ゲート改変diff・隔離 `pnpm check`）＋ `wf probe`（`headSha` 固定の独立プローブ・`chrome-headless-shell` 自動検出）。今回退行だけ差し戻し、BASE既存バグは別Issue候補へ分離。
 
