@@ -52,7 +52,7 @@ description: Autonomous owner of one GitHub Issue in a dedicated top-level T3 wo
 ```text
 ISSUE: #<ISSUE_NUMBER>
 PR: #<PR_NUMBER> (<PR_URL>)
-BASE_SHA: <40文字SHA>
+BASE_SHA: <40文字SHA（`git fetch origin` 後の `git merge-base origin/<ベースブランチ> HEAD`）>
 HEAD_SHA: <40文字SHA>
 OUT_OF_SCOPE_NOTES: <範囲外で見つけた不具合や注意点 / なければ none>
 ```

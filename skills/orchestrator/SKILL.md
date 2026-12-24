@@ -57,7 +57,11 @@ description: Single persistent coordinator thread for GitHub Issue-to-PR deliver
     ```
 
 ### 3. 実装担当から報告が来たら、独立検収を起動する
-1. `gh pr view <PR> --json baseRefOid,headRefOid,statusCheckRollup` で最新の `BASE_SHA` / `HEAD_SHA` と CI 緑を確認する。
+1. `gh pr view <PR> --json baseRefName,headRefOid,statusCheckRollup` で最新の `HEAD_SHA`（`headRefOid`）と CI 緑を確認し、`BASE_SHA` は分岐点（merge-base）として求める。`baseRefOid` はベースブランチ側の先端で、分岐後に進んでいると無関係な変更が差分に混ざるため使わない。
+   ```sh
+   git fetch origin <baseRefName> "pull/<PR>/head"
+   git merge-base origin/<baseRefName> <HEAD_SHA>   # → BASE_SHA
+   ```
 2. **再検収の省略**：直前に検収通過したコミットと `git patch-id` が一致する純粋な rebase なら、フル検収を省き新 `HEAD_SHA` の CI 緑だけ確認してよい。
 3. `orchestrator_capabilities` で利用可能モデルを確認し、実装担当と**別系統のモデル**で `delegate_task`（`isolation: "worktree"`, `role: "review"`, `mode: "async"`）を起動する。
 

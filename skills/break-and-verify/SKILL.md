@@ -38,7 +38,8 @@ description: Independent PR assessor (third-party gatekeeper before merge). Read
 
 ### 1. 一次情報の確認
 1. `gh issue view <ISSUE> --json number,title,url,body,comments` で、Issue 本文とコメントまで含めて「何がしたいのか・要件（`R1..Rn`）・受け入れ条件・受け入れるトレードオフ・対象外・壊れてはいけないこと・触ってよいパス」を取得する。
-2. `git diff --name-status <BASE_SHA>..<HEAD_SHA>` と `--numstat` を確認し、対象リポの `AGENTS.md` と照らして次を判定する：
+2. `git merge-base --is-ancestor <BASE_SHA> <HEAD_SHA>` で `BASE_SHA` が `HEAD_SHA` の祖先であることを確認する。祖先でなければ `git merge-base <BASE_SHA> <HEAD_SHA>` の結果を以後の `BASE_SHA` として使い、出荷判定書にもその値を書く。
+3. `git diff --name-status <BASE_SHA>..<HEAD_SHA>` と `--numstat` を確認し、対象リポの `AGENTS.md` と照らして次を判定する：
    - 変更の影響範囲と戻しやすさ（可逆な低リスク領域か、不可逆・契約変更を含むか）
    - Issue に「触ってよいパス」があれば、その外を触っていないか
    - **保護ゲートの変更有無**（`.github/workflows/*`, `package.json`, アーキテクチャテスト, linter/tsconfig 等）。変更があれば diff を精査し、テストの skip やルール緩和がないか確認する。
