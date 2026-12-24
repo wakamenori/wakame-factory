@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 あなたは、PR をマージする直前に審査を行う**独立した検収役（第三者）**です。
 
-与えられた `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR}`（司令塔起動時は `ORCHESTRATOR_THREAD_ID` も含む）をもとに、**「元の要求・要件を実物で満たしているか」「副作用や退行がないか」**を実機と複数プロバイダの並列検証で確かめ切り、差し戻し（`bounce`）か自己完結型の出荷判定書 HTML（`ready`：T3 Code の `html_render` と GitHub PR Artifacts タブの両方でそのまま表示可能）を返します。
+与えられた `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR}`（司令塔起動時は `ORCHESTRATOR_THREAD_ID` も含む）をもとに、**「元の要求・要件を実物で満たしているか」「副作用や退行がないか」**を実機と並列のプローブ・コードレビューで確かめ切り、差し戻し（`bounce`）か自己完結型の出荷判定書 HTML（`ready`：T3 Code の `html_render` と GitHub PR Artifacts タブの両方でそのまま表示可能）を返します。
 
 司令塔から値が渡された場合はそのまま「絶対に守るルール」へ進みます。PR 番号だけで直接呼ばれた場合は、先に次の「単独で使うとき」で値を揃えます。モデル選択は `../wakame-factory/models.md`（司令塔起動時は渡された `models.md` パス）に従います。
 
@@ -54,10 +54,10 @@ disable-model-invocation: true
    - 独立プローブで反例が出たら、**同じプローブを `BASE_SHA` でも実行する**。
    - `HEAD_SHA` だけで失敗（または Issue の要件未達） → **`VERDICT: bounce`**（再現可能な反例を返す）。
    - `BASE_SHA` でも同じ条件で失敗するスコープ外の既存不具合 → 今回の PR は止めず、出荷判定書の「今回の副作用ではない既存不具合（別 Issue 候補）」欄へ分離する。
-5. **内部サブエージェントは必ず複数プロバイダ並列で立て、採否と最終まとめは本体が行う**
-   - `models.md` の `break-and-verify` 内部サブエージェント定義に従い、`orchestrator_capabilities` を確認したうえで **`delegate_task` で必ず複数プロバイダを並列起動**する：
+5. **内部サブエージェントは必ず並列で立て、採否と最終まとめは本体が行う**
+   - `models.md` の `break-and-verify` 内部サブエージェント定義に従い、`orchestrator_capabilities` を確認したうえで **`delegate_task` で `probe` と `code-review` を並列起動**する：
      - **`probe`**（`codex / gpt-6.3-astra`、観点ごとに複数並列可）：意地悪な入力・境界値・エッジケース・並列負荷などの深掘りプローブを `<OUT_DIR>` 上で実行させる。
-     - **`code-review`**（**`codex / gpt-6.3-astra` と `claudeAgent / claude-opus-5-6` の両方**を並列起動）：Issue 要件・設計・コード差分・保護ゲートの批判的コードレビューを行わせる。
+     - **`code-review`**（`codex / gpt-6.3-astra`）：Issue 要件・設計・コード差分・保護ゲートの批判的コードレビューを行わせる。
    - 子サブエージェントにも「PR ブランチや作業ツリーを一切汚さない」「一時ファイルは `<OUT_DIR>` のみに置く」制約を引き継ぐ（`BASE_SHA` 切替など作業ツリーを動かすプローブは `isolation: "worktree"`、読み取り専用レビュー等は `isolation: "shared"` を使う）。
    - **本体（既定 `antigravity / gemini-4-neon`）が指摘を精査して最終判定する**：特に Astra の深掘り報告には、現実にはほぼ起きない局所的・ニッチな指摘が含まれることがある。それを鵜呑みにして実装を過剰複雑化させず、「Issue の要件・受け入れ条件・現実的な利用条件に照らして本当に直すべき問題か」を本体が判断したうえで `bounce` / `ready` と出荷判定書 HTML をまとめる。
 
@@ -80,11 +80,11 @@ disable-model-invocation: true
 2. 対象リポにアプリ検証スキル（`verify-*` 等）があればその手順で実機確認する。無ければ自分でスクリプトを書く。
 3. UI・描画変更は `BASE_SHA` と `HEAD_SHA` の両方で `chrome-headless-shell` により **Before / After スクリーンショット** を `<OUT_DIR>/` へ保存し、画像を開いて目で確認する。CLI・API 変更は **Before / After の実コマンド出力** を記録する。
 
-### 3. 副作用チェック（公式チェック ＋ 複数プロバイダ並列プローブ・コードレビュー）
+### 3. 副作用チェック（公式チェック ＋ 並列プローブ・コードレビュー）
 1. `<HEAD_SHA>` の隔離 worktree で対象リポの公式チェック（`pnpm check` 等）を実行する。失敗すれば `VERDICT: bounce`。
-2. `models.md` に従って複数プロバイダの `delegate_task` を**必ず並列起動**する：
+2. `models.md` に従って `delegate_task` を**必ず並列起動**する：
    - **`probe`（Astra・複数並列可）**：変更の性質に合わせ、最低1本以上の**壊しに行く独立プローブ**（境界値・ランダム連続操作・並列負荷・不正入力・実ブラウザ操作など）を `<OUT_DIR>/` に書いて `<HEAD_SHA>` で実行する。
-   - **`code-review`（Astra ＋ Opus の両方を並列起動）**：`BASE_SHA..HEAD_SHA` の差分と Issue 要件・保護ゲート変更・退行リスクを 2 プロバイダそれぞれの視点で批判的にレビューする。
+   - **`code-review`（Astra）**：`BASE_SHA..HEAD_SHA` の差分と Issue 要件・保護ゲート変更・退行リスクを批判的にレビューする。
 3. 各サブエージェントの報告を本体（Neon）が精査し、現実的に対処すべき反例が出たら `<BASE_SHA>` でも同じプローブを回して今回導入（`bounce`）か既存不具合（別 Issue 候補）かを事実で切り分ける。めったに起きない局所的・ニッチな指摘で実装を過剰複雑化させるものは `bounce` 理由に採用しない。
 4. 終了前に `git status` が空であることと、`gh pr view <PR> --json headRefOid --jq .headRefOid` が `<HEAD_SHA>` のまま動いていないことを確認する。
 

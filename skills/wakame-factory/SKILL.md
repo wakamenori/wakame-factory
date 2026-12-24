@@ -67,7 +67,7 @@ disable-model-invocation: true
    git merge-base origin/<baseRefName> <HEAD_SHA>   # → BASE_SHA
    ```
 2. **再検収の省略**：直前に検収通過したコミットと `git patch-id` が一致する純粋な rebase なら、フル検収を省き新 `HEAD_SHA` の CI 緑だけ確認してよい。
-3. `orchestrator_capabilities` で利用可能モデルを確認し、[models.md](models.md) の `break-and-verify` ルールに従って、実装担当と**別系統のモデル**（既定：`antigravity` / `gemini-4-neon` / `thought_level: "medium"`、難所・高リスク・再検収は `"high"`）で **`t3_thread_launch`** を起動する（検収スレッド内部から複数プロバイダの `delegate_task` を並列起動できるようにするため）：
+3. `orchestrator_capabilities` で利用可能モデルを確認し、[models.md](models.md) の `break-and-verify` ルールに従って、実装担当と**別系統のモデル**（既定：`antigravity` / `gemini-4-neon` / `thought_level: "medium"`、難所・高リスク・再検収は `"high"`）で **`t3_thread_launch`** を起動する（検収スレッド内部から `probe` / `code-review` の `delegate_task` を並列起動できるようにするため）：
    - `title`: `Verify PR #<PR_NUMBER> (#<ISSUE_NUMBER>)`
    - `modelSelection`: [models.md](models.md) の `break-and-verify` 本体
    - `workspaceStrategy`: `{ type: "worktree", baseRef: "origin/<baseRefName>", startFromOrigin: true }`

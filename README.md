@@ -9,10 +9,10 @@ T3 Code × GitHub 上で動かす、スキルベースのソフトウェア開�
 ## 構成（依存ゼロ・Markdown のみ）
 
 - [skills/wakame-factory/SKILL.md](skills/wakame-factory/SKILL.md) — 入口となるスキル。常駐の司令塔（引き継ぎ・Issue選定・衝突回避・スレッド起動・自動マージ判断・見回り）
-  - [models.md](skills/wakame-factory/models.md) — ロール別モデル選択・推論レベル・複数プロバイダ並列レビュー／検収・フォールバックの標準ルール
+  - [models.md](skills/wakame-factory/models.md) — ロール別モデル選択と推論レベルの標準ルール
   - [roles/define-promise.md](skills/wakame-factory/roles/define-promise.md) — 対話で要求・要件・受け入れ条件・受け入れるトレードオフ・対象外・壊れてはいけないことを固めて GitHub Issue を起票
-  - [roles/issue-owner.md](skills/wakame-factory/roles/issue-owner.md) — 1 Issue を担当する実装スレッド（隔離 worktree・サブエージェント＆複数プロバイダ内部レビュー・PR 作成＆CI 監視）
-- [skills/break-and-verify/SKILL.md](skills/break-and-verify/SKILL.md) — PR マージ直前の独立検収（隔離 worktree・Issue 直読み・複数プロバイダ並列プローブ＆コードレビュー・実機 Before/After 採取・4段出荷判定書 HTML 生成）。`/break-and-verify <PR番号>` で単独でも使える
+  - [roles/issue-owner.md](skills/wakame-factory/roles/issue-owner.md) — 1 Issue を担当する実装スレッド（隔離 worktree・サブエージェント＆内部レビュー・PR 作成＆CI 監視）
+- [skills/break-and-verify/SKILL.md](skills/break-and-verify/SKILL.md) — PR マージ直前の独立検収（隔離 worktree・Issue 直読み・並列プローブ＆コードレビュー・実機 Before/After 採取・4段出荷判定書 HTML 生成）。`/break-and-verify <PR番号>` で単独でも使える
 - [docs/architecture.md](docs/architecture.md) — 全体設計・スイムレーン・運用ルール・拡張方針
 
 ## 前提ツール
