@@ -1,56 +1,26 @@
 # wakame-factory
 
-T3 Code × GitHub 上で動かす、**出荷判定書（Shipping Decision Sheet）起点** の Software Factory 最小ツールキット。
+T3 Code × GitHub 上で動かす、**スキルベース**の Software Factory 最小セット。
+
+1本の常駐 **Orchestrator スレッド（司令塔）** が人間と対話し、GitHub Issue を起点に隔離 worktree で実装を並列実行させ、別モデルの **独立検収スレッド** が実機検証＋4段の **出荷判定書** を作って人間へ返す構成です。
 
 全体設計の詳細は [docs/architecture.md](docs/architecture.md) を参照してください。
 
-## コア構造（情報の置き場分離 × 4段の出荷判定）
+## なぜ CLI ではなくスキルだけで始めるのか
 
-- **① 何がしたいのか（要求）** ＆ **② 要件・受け入れ条件・受け入れるトレードオフ**：**GitHub Issue** に置く（対話で固めて起票し、`wf sheet` が `gh` で直読みする）。
-- **③ 要件は実際に満たされているか（達成確認）**：全要件（`R1..Rn`）の実機判定 ＋ Before/After 実物証跡（スクショ・実出力）。1つでも未充足（`gap`）があれば自動差し戻し（`bounce_to_impl`）。
-- **④ 副作用はないか（影響・退行・可逆性）**：`wf observe`（Layer A/B/C・保護ゲート改変diff・隔離 `pnpm check`）＋ `wf probe`（`headSha` 固定の独立プローブ・`chrome-headless-shell` 自動検出）。今回退行だけ差し戻し、BASE既存バグは別Issue候補へ分離。
-
-## コマンド
-
-```bash
-# 1. base..head の決定論的観測
-pnpm wf observe \
-  --repo ../agent-whiteboard \
-  --base <base-sha> \
-  --head <head-sha> \
-  --policy policies/agent-whiteboard.json \
-  --run-check \
-  --out .wf-tmp/obs.json
-
-# 2. headSha 固定の独立プローブ実行（0=pass, 77=blocked_env, その他=fail）
-pnpm wf probe \
-  --repo ../agent-whiteboard \
-  --head <head-sha> \
-  --id elbow-prop \
-  --title "折れ線ドラッグ不変条件プローブ" \
-  --kind adversarial \
-  --cmd "node ./my-probe.mjs" \
-  --out .wf-tmp/probe-elbow.json
-
-# 3. GitHub Issue(①②) ＋ PR(③) ＋ 実測(④) を統合して出荷判定書 HTML を生成
-pnpm wf sheet \
-  --repo ../agent-whiteboard \
-  --issue <issue-num> \
-  --pr <pr-num> \
-  --observation .wf-tmp/obs.json \
-  --assessment .wf-tmp/assessment.json \
-  --probe .wf-tmp/probe-elbow.json \
-  --out .wf-tmp/sheet.html
-```
+- T3 Code の `delegate_task`（親履歴なし・別モデル指定・`isolation: "worktree"`）と `gh` だけで、実装と検収の独立性は低コストに確保できる。
+- 最初から独自 CLI や JSON スキーマで縛るより、まずは薄いスキルで実戦を回し、**ログを見直して本当にチートや抜け漏れが2回起きた箇所だけ**を最小スクリプトやリポ側の機械ゲートへ昇格させる（引き算の原則）。
 
 ## 構成
 
-- `docs/architecture.md` — 全体設計（情報の置き場・不変条件・ローカル×GitHub接続・UI着手条件）
-- `src/github.ts` — GitHub Issue（①②）と PR（③）の直読み＆パーサ
-- `src/schema.ts` — Policy / Observation / Probe / IssueSpec / Assessment / ShippingSheet の Zod スキーマとハード検証
-- `src/observe.ts` / `src/probe.ts` — 隔離 worktree 上での観測・プローブ実行器
-- `src/render.ts` — 4段構成の出荷判定書 HTML レンダラー（T3 Code `html_render` 対応）
-- `src/cli.ts` / `bin/wf.mjs` — `wf observe` / `wf probe` / `wf sheet`
-- `skills/orchestrator/SKILL.md` — 1本常駐の司令塔（対話起票・競合＆WIP制御・Owner/独立検収の束ね）
-- `skills/define-promise/SKILL.md` / `skills/break-and-verify/SKILL.md`
-- `policies/agent-whiteboard.json`
+- [docs/architecture.md](docs/architecture.md) — 全体設計（射程・情報の置き場・1本オーケストレーター・運用規律・専用UI着手条件）
+- [skills/orchestrator/SKILL.md](skills/orchestrator/SKILL.md) — 常駐司令塔（対話起票・競合＆WIP制御・Owner/独立検収の起動・出荷判定書提示）
+- [skills/define-promise/SKILL.md](skills/define-promise/SKILL.md) — 対話で「何がしたいのか・要件・受け入れ条件・受け入れるトレードオフ」を固めて GitHub Issue を切る
+- [skills/break-and-verify/SKILL.md](skills/break-and-verify/SKILL.md) — 独立検収役（Issue 突合・実機プローブ・Before/After 採取・4段出荷判定書 HTML 生成）
+
+## 使い方（T3 Code）
+
+1. 対象リポジトリ（例：`agent-whiteboard`）で T3 Code スレッドを1本立て、[skills/orchestrator/SKILL.md](skills/orchestrator/SKILL.md) を読ませて司令塔にする。
+2. 雑な相談・課題を投げる → 対話で要件を固めて `gh issue create`（`define-promise`）。
+3. 司令塔が隔離 worktree の実装 Owner を起動 → PR 作成後に別モデルで独立検収（`break-and-verify`）を起動。
+4. 検収を通過した PR だけ、4段の出荷判定書が `html_render` で届く → 人間が GitHub PR で決裁する。
