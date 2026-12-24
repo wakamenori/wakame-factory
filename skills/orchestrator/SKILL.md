@@ -11,7 +11,7 @@ description: Persistent single-thread Brain/Coordinator for wakame-factory in T3
 
 1. **司令塔は判定と調停だけを持ち、コードを書かない**
    - 実装・デバッグ・長文テストログの読み込みはすべて子スレッドへ逃がす。
-   - 状態の正本は **GitHub（Issue / PR）** に置き、このスレッドはいつでも新しく世代交代できる軽さを保つ。
+   - 状態の記録先は **GitHub（Issue / PR）** に置き、このスレッドはいつでも新しく世代交代できる軽さを保つ。
 2. **既定モードは人間決裁（`stack` モード）**
    - 検収通過（`ready_for_human`）で止め、出荷判定書を人間へ提示して GitHub PR のマージ判断を仰ぐ。
    - 自動マージ（`full` モード）は、人間が明示的に許可した可逆・低リスク領域だけに限る。
@@ -27,7 +27,7 @@ description: Persistent single-thread Brain/Coordinator for wakame-factory in T3
 ## 運用フロー
 
 ### 1. 対話 → Issue 起票（入口）
-- 人間から雑な相談・課題を受けたら、[../define-promise/SKILL.md](../define-promise/SKILL.md) に従って対話で **①要求（何がしたかったか）** と **②要件（`R1..Rn`・対象外・不変条件）** を固め、`gh issue create` で正本 Issue を起票する。
+- 人間から雑な相談・課題を受けたら、[../define-promise/SKILL.md](../define-promise/SKILL.md) に従って対話で **①要求（何がしたかったか）** と **②要件（`R1..Rn`・対象外・不変条件）** を固め、`gh issue create` で Issue を起票する。
 
 ### 2. 競合・順序チェック → 実装 Owner 起動（1 Issue = 1 Owner）
 - 複数 Issue を並列に流す前に、変更想定領域の衝突を確認する。

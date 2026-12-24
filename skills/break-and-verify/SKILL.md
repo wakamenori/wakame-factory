@@ -5,7 +5,7 @@ description: Independent PR assessor (third-party gatekeeper). Reads ①② dire
 
 # Independent PR Assessor（独立検収・出荷判定書生成）
 
-PR マージ直前の**独立した検収役（第三者）**として動き、GitHub Issue（①要求・②要件の正本）と GitHub PR（③差分）を突き合わせ、実機で ③達成確認と ④副作用チェックを確かめ切って出荷判定書（`wf sheet`）を生成するスキル。
+PR マージ直前の**独立した検収役（第三者）**として動き、GitHub Issue（①要求・②要件）と GitHub PR（③差分）を突き合わせ、実機で ③達成確認と ④副作用チェックを確かめ切って出荷判定書（`wf sheet`）を生成するスキル。
 
 ## スタンスと譲ってはいけないルール
 1. **立場は常に「独立した検収役 → 決裁者（人間）」**：

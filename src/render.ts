@@ -59,7 +59,7 @@ export function renderShippingSheetHtml(sheet: AssembledShippingSheet): string {
     ? issue.url
       ? `<a href="${esc(issue.url)}">Issue #${issue.number}</a>`
       : `Issue #${issue.number}`
-    : 'Issue 正本';
+    : 'Issue';
 
   const bannerHtml =
     verdict === 'bounce_to_impl'
@@ -338,7 +338,7 @@ export function renderShippingSheetHtml(sheet: AssembledShippingSheet): string {
       <span class="badge layer-c">${observation.totals.files} files (+${observation.totals.additions} / -${observation.totals.deletions})</span>
     </div>
     <h1>出荷判定書 — ${prTitleLine}</h1>
-    <div class="subtitle">独立検収役 → 決裁者（PR マージ直前） ｜ 正本：${issueRef}</div>
+    <div class="subtitle">独立検収役 → 決裁者（PR マージ直前） ｜ 参照元：${issueRef}</div>
   </div>
 
   ${bannerHtml}

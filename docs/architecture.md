@@ -8,11 +8,11 @@ PR件数・自律実行率・トークン消費量・無人マージ率は目的
 
 ---
 
-## 2. 情報の正本（Single Source of Truth）
+## 2. 情報の置き場（Single Source of Truth）
 
 各情報は本来あるべき1か所にだけ置き、後段の検収役が「何がしたかったのか」を書き写したり作文したりしない。
 
-| 情報 | 正本（Source of Truth） | 書く人 |
+| 情報 | 置き場（Source of Truth） | 書く人 |
 |---|---|---|
 | **① 何がしたかったのか（要求）** | **GitHub Issue 本文**（`## 何がしたかったのか（要求）`） | 人間（対話で整理して起票。将来は雑な起票やCからの自動起票も可） |
 | **② どういう要件を設定したか（要件・対象外）** | **GitHub Issue 本文**（`## 要件` `R1:`..`Rn:` / `## 対象外`） | 人間＋上流整理役（実装前に合意・固定） |
@@ -36,7 +36,7 @@ PR件数・自律実行率・トークン消費量・無人マージ率は目的
 
 ## 4. 譲ってはいけない6つの不変条件
 
-1. **正本参照と要件網羅の強制**：`wf sheet` は GitHub Issue の全要件（`R1..Rn`）が判定されていることを機械検査する。1つでも未充足（`gap`）があれば強制 `bounce_to_impl`（exit 2）。
+1. **Issue 直読みと要件網羅の強制**：`wf sheet` は GitHub Issue の全要件（`R1..Rn`）が判定されていることを機械検査する。1つでも未充足（`gap`）があれば強制 `bounce_to_impl`（exit 2）。
 2. **証拠のSHA固定と独立性**：`prMeta`・`observation`・`assessment`・全 `probe` の `headSha` が完全一致しない限り拒否。独立検証役は PR 本文を読まず、Issue（①②）とコード・実機から検証する。
 3. **逃げ道としての「確かめていないこと欄」を置かない**：既存テストに無くても、機械で確かめられるものはその場でプローブ（property / 並列 / `chrome-headless-shell` CDP）を書いて確かめ切る。物理的に環境不能な場合のみ `blocked_env`（exit 77）。
 4. **今回導入の副作用と BASE 既存バグの分離**：失敗プローブが `preexisting` として許容されるのは、`observation.baseSha` と一致する `baseShaReproduced` がある場合のみ。それ以外は強制 `bounce_to_impl`。既存バグは PR を止めず別 Issue 候補（C の入口）へ分離する。
@@ -75,7 +75,7 @@ PR件数・自律実行率・トークン消費量・無人マージ率は目的
 ```
 
 ### 並列・運用上の実戦規律（`autopilot-stack` / `autopilot-full` 由来）
-- **司令塔は判定と調停だけ持ち、コードを書かない**：正本を GitHub に置き、いつでも新スレッドへ世代交代できる軽さを保つ。
+- **司令塔は判定と調停だけ持ち、コードを書かない**：状態の記録先を GitHub に置き、いつでも新スレッドへ世代交代できる軽さを保つ。
 - **既定は人間決裁（`stack` モード）**：検証済みPR＋出荷判定書で止めて人間がマージする。自動マージは信頼を稼いだ低リスク領域のみ。
 - **1 Issue = 1 Owner・原則並列 off trunk**：依存がない限り stack せず `origin/main` から切る。3回目の rebase 衝突で停止し司令塔が直列化する。
 - **フル検収は1回、`git patch-id` 不変の rebase は再検証を省く**：新挙動・大差分のみフル検収をやり直す。
@@ -95,7 +95,7 @@ PR件数・自律実行率・トークン消費量・無人マージ率は目的
 
 ## 7. 責務分担と専用UIを作る条件
 
-- **GitHub**：正本ストア（Issue / PR / Ruleset / CI / 決裁履歴 / Webhook）
+- **GitHub**：状態の記録先（Issue / PR / Ruleset / CI / 決裁履歴 / Webhook）
 - **T3 Code**：起動・隔離 worktree・異種モデル委譲・受信箱（サイドバー `pin`/`settle`）・`html_render`
 - **対象リポジトリ**：Layer A/B/C 定義・保護ゲート・恒久テスト（`pnpm check` 等）
 - **`wakame-factory`**：`wf observe` / `wf probe` / `wf sheet` ＋ 薄いスキル群
