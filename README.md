@@ -51,5 +51,6 @@ pnpm wf sheet \
 - `src/observe.ts` / `src/probe.ts` — 隔離 worktree 上での観測・プローブ実行器
 - `src/render.ts` — 4段構成の出荷判定書 HTML レンダラー（T3 Code `html_render` 対応）
 - `src/cli.ts` / `bin/wf.mjs` — `wf observe` / `wf probe` / `wf sheet`
+- `skills/orchestrator/SKILL.md` — 1本常駐の司令塔（対話起票・競合＆WIP制御・Owner/独立検収の束ね）
 - `skills/define-promise/SKILL.md` / `skills/break-and-verify/SKILL.md`
 - `policies/agent-whiteboard.json`
