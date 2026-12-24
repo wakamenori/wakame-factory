@@ -1,6 +1,6 @@
 ---
 name: define-promise
-description: Collaboratively clarify a rough request with the user into Goal (何がしたいのか), Requirements (R1..Rn), Acceptance Criteria, Accepted Tradeoffs, Non-Goals, and Invariants, then file a GitHub Issue.
+description: Collaboratively clarify a rough request with the user into Goal (何がしたいのか), Requirements (R1..Rn), Acceptance Criteria, Accepted Tradeoffs, Non-Goals, Invariants, Scope Paths, and Dependencies, then file a GitHub Issue.
 ---
 
 # Issue の要件整理と起票（define-promise）
@@ -55,4 +55,10 @@ description: Collaboratively clarify a rough request with the user into Goal (�
 
 ## 壊れてはいけないこと
 - （維持すべき既存機能・互換性・制約）
+
+## 触ってよいパス（任意）
+- （変更範囲を絞りたい場合に指定。なければ「制限なし」）
+
+## 依存
+- （先に閉じている必要がある Issue `#番号`。なければ「なし」）
 ```
