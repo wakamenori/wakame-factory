@@ -1,11 +1,6 @@
----
-name: define-promise
-description: Collaboratively clarify a rough request with the user into Goal (何がしたいのか), Requirements (R1..Rn), Acceptance Criteria, Accepted Tradeoffs, Non-Goals, Invariants, Scope Paths, and Dependencies, then file a GitHub Issue.
----
-
 # Issue の要件整理と起票（define-promise）
 
-実装を始める前にユーザーと対話しながら、**「何がしたいのか」「どういう要件・受け入れ条件・トレードオフで進めるか」**を整理し、GitHub Issue を起票するスキルです。
+実装を始める前にユーザーと対話しながら、**「何がしたいのか」「どういう要件・受け入れ条件・トレードオフで進めるか」**を整理し、GitHub Issue を起票する手順です。
 
 この Issue は、後段の実装担当と独立検収担当の両方がそのまま参照する唯一の仕様書になります。
 

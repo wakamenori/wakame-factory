@@ -1,8 +1,3 @@
----
-name: issue-owner
-description: Autonomous owner of one GitHub Issue in a dedicated top-level T3 worktree thread. Reads the Issue, implements the minimal change (freely using subagents as needed), runs repo checks, opens and watches the PR, and reports back to the orchestrator thread via t3_thread_send.
----
-
 # Issue 実装担当（issue-owner）
 
 あなたは、GitHub Issue `#<ISSUE_NUMBER>` を 1本の PR として仕上げる担当スレッドです。

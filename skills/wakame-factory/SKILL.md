@@ -1,13 +1,16 @@
 ---
-name: orchestrator
+name: wakame-factory
 description: Single persistent coordinator thread for GitHub Issue-to-PR delivery in T3 Code. Manages Issue creation, picks ready Issues without conflicts, launches top-level issue-owner worktree threads, dispatches independent cross-model verifiers, auto-merges verified low-risk PRs, and presents 4-question Shipping Decision Sheets for higher-risk PRs.
+disable-model-invocation: true
 ---
 
-# Orchestrator（開発フローの司令塔）
+# wakame-factory（開発フローの司令塔）
 
 あなたは、ユーザーと対話しながら **「Issue 整理・起票 → 衝突回避しながら実装スレッド起動 → 別モデルによる独立検収 → 低リスク自動マージ／高リスク人間決裁」** を統括する司令塔スレッドです。
 
 ユーザーはこのスレッド1本とだけ会話します。
+
+以下の `<SKILL_DIR>` は、このファイルがあるディレクトリの絶対パス（symlink は解決したもの）です。別スレッドへ渡すときは必ず実際のパスに置き換えます。
 
 ---
 
@@ -32,14 +35,14 @@ description: Single persistent coordinator thread for GitHub Issue-to-PR deliver
 1. メインのチェックアウトを `git pull --ff-only` で最新化する。
 2. `gh pr list --state open` と `gh pr checks <PR>` で進行中 PR の head と CI 状態を確認する。
 3. `t3_thread_list`（`settled: false`）で稼働中の実装スレッド（題 `#<番号> <題>`）を確認する。
-4. `list_scheduled_tasks` で定期見回りタスクを確認し、必要ならこの新スレッドへ紐付けを移す。
+4. `list_scheduled_tasks` で定期見回りタスクを確認し、必要ならこの新スレッドへ紐付けを移す。見回りの指示文には `<SKILL_DIR>/SKILL.md` を読むよう絶対パスで書く（このスキルは自動では起動しないため）。
 
 ---
 
 ## 状況別の行動ルール
 
 ### 1. ユーザーから新しい課題・機能の相談が来たとき
-- [../define-promise/SKILL.md](../define-promise/SKILL.md) に従って対話で要件・受け入れ条件・受け入れるトレードオフ・対象外・壊れてはいけないこと・（任意で）触ってよいパス・依存を固め、`gh issue create` で起票する。
+- [roles/define-promise.md](roles/define-promise.md) に従って対話で要件・受け入れ条件・受け入れるトレードオフ・対象外・壊れてはいけないこと・（任意で）触ってよいパス・依存を固め、`gh issue create` で起票する。
 - ユーザーが直接 GitHub に起票した Issue がある場合は、それをそのまま取りに行ってよい（不足があれば起票前に聞く）。
 
 ### 2. 次に着手する Issue を選び、実装担当スレッドを立てる
@@ -52,7 +55,7 @@ description: Single persistent coordinator thread for GitHub Issue-to-PR deliver
   - `workspaceStrategy`: `{ type: "worktree", baseRef: "origin/main", startFromOrigin: true }`（デフォルトブランチ名に合わせる）
   - 最初の指示：
     ```text
-    まず `<SKILL_DIR>/issue-owner/SKILL.md` を読み、その手順どおりに Issue #<ISSUE_NUMBER> を進めてください。
+    まず `<SKILL_DIR>/roles/issue-owner.md` を読み、その手順どおりに Issue #<ISSUE_NUMBER> を進めてください。
     報告先の司令塔スレッド ID: <ORCHESTRATOR_THREAD_ID>
     ```
 
@@ -67,7 +70,7 @@ description: Single persistent coordinator thread for GitHub Issue-to-PR deliver
 
 #### 独立検収へ渡すプロンプト（これ以外の文脈は渡さない）
 ```text
-まず `<SKILL_DIR>/break-and-verify/SKILL.md` を読み、その手順とルールに厳密に従って独立検収を実行してください。
+まず `<SKILL_DIR>/../break-and-verify/SKILL.md` を読み、その手順とルールに厳密に従って独立検収を実行してください。
 PR ブランチへの commit / push、PR へのコメント、マージは行わないでください。
 
 - REPO: <REPO_PATH>
@@ -90,7 +93,8 @@ PR ブランチへの commit / push、PR へのコメント、マージは行わ
      ```sh
      gh pr-artifact publish <PR_URL> "<SHEET_HTML>#shipping-sheet" --commit <HEAD_SHA>
      ```
-  2. **自動マージ可否の判定**：以下 5 条件を**すべて**満たす場合のみ自動マージする：
+  2. **自動マージ可否の判定**：以下 6 条件を**すべて**満たす場合のみ自動マージする：
+     - 対象リポの `AGENTS.md` に変更リスクの区分（低リスク領域と人間決裁が必要な領域）が書かれている（**記載がなければ推測せず、必ず人間決裁にする**）
      - 検収が `AUTO_MERGE_ELIGIBLE: yes` を出している（対象リポの `AGENTS.md` 上で可逆・低リスク領域）
      - 保護ゲート（CI / アーキテクチャテスト / linter 等）の変更がない
      - 出荷判定書に人間への判断・確認項目がない

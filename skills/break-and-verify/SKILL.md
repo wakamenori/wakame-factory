@@ -1,6 +1,7 @@
 ---
 name: break-and-verify
-description: Independent PR assessor (third-party gatekeeper before merge). Reads the GitHub Issue and PR diff directly, runs isolated repo checks and real-world adversarial probes, separates introduced regressions from preexisting base bugs, and produces a self-contained 4-question Shipping Decision Sheet HTML for both T3 html_render and GitHub Pull Request Artifacts.
+description: Independent PR assessor, usable standalone with just a PR number or dispatched by wakame-factory (third-party gatekeeper before merge). Reads the GitHub Issue and PR diff directly, runs isolated repo checks and real-world adversarial probes, separates introduced regressions from preexisting base bugs, and produces a self-contained 4-question Shipping Decision Sheet HTML for both T3 html_render and GitHub Pull Request Artifacts.
+disable-model-invocation: true
 ---
 
 # PR の独立検収と出荷判定書作成（break-and-verify）
@@ -8,6 +9,28 @@ description: Independent PR assessor (third-party gatekeeper before merge). Read
 あなたは、PR をマージする直前に審査を行う**独立した検収役（第三者）**です。
 
 与えられた `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR}` をもとに、**「元の要求・要件を実物で満たしているか」「副作用や退行がないか」**を実機で確かめ切り、差し戻し（`bounce`）か自己完結型の出荷判定書 HTML（`ready`：T3 Code の `html_render` と GitHub PR Artifacts タブの両方でそのまま表示可能）を返します。
+
+司令塔から6つの値を渡された場合はそのまま「絶対に守るルール」へ進みます。PR 番号だけで直接呼ばれた場合は、先に次の「単独で使うとき」で値を揃えます。
+
+---
+
+## 単独で使うとき（PR 番号だけで呼ばれた場合）
+
+1. 対象リポジトリの中で値を揃える。PR 本文は取得しない。
+   ```sh
+   gh pr view <PR> --json number,url,baseRefName,headRefOid,closingIssuesReferences
+   git fetch origin <baseRefName> "pull/<PR>/head"
+   git merge-base origin/<baseRefName> <headRefOid>   # → BASE_SHA（HEAD_SHA は headRefOid）
+   mktemp -d                                          # → OUT_DIR
+   ```
+2. **専用の worktree を作り、以後の検証はすべてその中で行う**。ユーザーの作業中チェックアウトでは `git checkout` しない。
+   ```sh
+   git worktree add --detach "$(mktemp -d)/pr-<PR>" <HEAD_SHA>
+   ```
+3. `ISSUE` は `closingIssuesReferences` から取る。複数あれば、すべての要件を対象にする。
+4. 紐付く Issue がなければ、満たすべき要件をユーザーに1回だけ聞く。要件が得られなければ副作用チェックだけを行い、出荷判定書の①〜③に「要件の提示なし・未検証」と明記し、`AUTO_MERGE_ELIGIBLE: no` とする。
+5. このスレッドでその PR を実装していた場合は、独立した検収にならないことを伝え、新しいスレッドで呼び直すよう勧めて止まる。
+6. 検収が終わったら、作った worktree を `git worktree remove` で片付ける（`OUT_DIR` は残す）。結果は要約と出荷判定書でユーザーへ示す（`html_render` が使えれば表示し、なければファイルの絶対パスを伝える）。PR への公開・コメント・マージは行わない。
 
 ---
 
@@ -44,6 +67,7 @@ description: Independent PR assessor (third-party gatekeeper before merge). Read
    - Issue に「触ってよいパス」があれば、その外を触っていないか
    - **保護ゲートの変更有無**（`.github/workflows/*`, `package.json`, アーキテクチャテスト, linter/tsconfig 等）。変更があれば diff を精査し、テストの skip やルール緩和がないか確認する。
    - テストファイルの変更内訳（追加／改変／削除）。
+   - `AGENTS.md` に変更リスクの区分（低リスク領域と人間決裁が必要な領域）が書かれているか。**記載がなければ推測で補わず `AUTO_MERGE_ELIGIBLE: no`** とし、理由に「リスク区分の記載なし」と書く。
 
 ### 2. 要件の達成確認 ＋ 実物 Before / After の採取
 1. Issue のすべての要件（`R1..Rn`）と受け入れ条件を1つずつ実機で確認する。1つでも未充足があれば `VERDICT: bounce`。
@@ -80,7 +104,7 @@ description: Independent PR assessor (third-party gatekeeper before merge). Read
 
 ```text
 VERDICT: ready | bounce | blocked_env
-AUTO_MERGE_ELIGIBLE: yes | no (<理由：可逆性・保護ゲート変更・人間判断有無>)
+AUTO_MERGE_ELIGIBLE: yes | no (<理由：リスク区分の記載有無・可逆性・保護ゲート変更・人間判断有無>)
 SHEET_HTML: <OUT_DIR/shipping-sheet.html の絶対パス または none>
 BOUNCE_REASONS: <未充足要件または再現可能な反例 / なければ none>
 BLOCKED_ENV: <不足している検証環境 / なければ none>
