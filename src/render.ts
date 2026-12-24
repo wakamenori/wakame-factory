@@ -1,4 +1,4 @@
-import type { ValidatedDecisionCard } from './schema.ts';
+import type { AssembledShippingSheet } from './schema.ts';
 
 function esc(value: string): string {
   return value
@@ -21,16 +21,20 @@ function reqStatusBadge(status: 'met' | 'partial' | 'gap' | 'scope_cut'): string
   }
 }
 
-export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string {
+export function renderShippingSheetHtml(sheet: AssembledShippingSheet): string {
   const {
     verdict,
     verdictReasons,
     rollbackTriggerRequired,
+    issue,
+    pr,
     observation,
+    assessment,
+    mergedRequirements,
     probes,
     preexistingProbes,
-    card,
-  } = validated;
+  } = sheet;
+
   const shortBase = observation.baseSha.slice(0, 7);
   const shortHead = observation.headSha.slice(0, 7);
 
@@ -42,26 +46,33 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
 
   const verdictBadge =
     verdict === 'bounce_to_impl'
-      ? '<span class="badge fail">差し戻し（未充足または退行あり）</span>'
+      ? '<span class="badge fail">差し戻し（未充足または副作用あり）</span>'
       : verdict === 'blocked_env'
-        ? '<span class="badge warn">環境制約でブロック（承認不可）</span>'
-        : '<span class="badge ok">検証通過 → 人間判断待ち</span>';
+        ? '<span class="badge warn">環境制約ブロック（承認不可）</span>'
+        : '<span class="badge ok">検収通過 → 出荷決裁待ち</span>';
+
+  const prTitleLine = pr.number
+    ? `PR #${pr.number}${pr.title ? `：${esc(pr.title)}` : ''}`
+    : `変更 ${shortBase} → ${shortHead}`;
+
+  const issueRef = issue.number
+    ? issue.url
+      ? `<a href="${esc(issue.url)}">Issue #${issue.number}</a>`
+      : `Issue #${issue.number}`
+    : 'Issue 正本';
 
   const bannerHtml =
     verdict === 'bounce_to_impl'
-      ? `<div class="banner fail"><strong>自動差し戻し（bounce_to_impl）：</strong>要件の未充足、または今回導入した退行・反例が検出されたため、人間の承認対象にしません。<ul>${verdictReasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`
+      ? `<div class="banner fail"><strong>自動差し戻し（bounce_to_impl）：</strong>要件の未充足、または今回変更による副作用・反例が検出されたため、人間の出荷決裁へ上げません。<ul>${verdictReasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`
       : verdict === 'blocked_env'
-        ? `<div class="banner warn"><strong>環境制約ブロック（blocked_env）：</strong>検証手段が環境上実行できません。人間への「未確認承認」にせず、検証環境を整えてください。<ul>${verdictReasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`
+        ? `<div class="banner warn"><strong>環境制約ブロック（blocked_env）：</strong>必要な検証手段がこの環境で実行できません。人間への「未確認承認」にせず、検証環境を整えてください。<ul>${verdictReasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`
         : '';
 
   const artifactsHtml =
-    card.artifacts.length > 0
-      ? `<div class="section">
-          <div class="section-label">
-            <span>実物証跡（Before / After）</span>
-            <span class="tag det">${card.artifacts.length}件</span>
-          </div>
-          ${card.artifacts
+    assessment.artifacts.length > 0
+      ? `<div class="sub-block">
+          <div class="sub-label">実物の Before / After</div>
+          ${assessment.artifacts
             .map((a) => {
               if (a.kind === 'before_after_image') {
                 return `<div class="artifact-box">
@@ -100,40 +111,10 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
         </div>`
       : '';
 
-  const decisionsHtml =
-    card.humanDecisions.length > 0
-      ? `<div class="decision-box">
-          <div class="section-label">
-            <span>人間が決めること（要求適合・トレードオフ・ポリシー・手触り）</span>
-            <span class="tag">意思決定</span>
-          </div>
-          ${card.humanDecisions
-            .map(
-              (d) => `<div class="decision-item">
-                <div class="d-head"><span class="badge layer-c">${esc(d.kind)}</span> <strong>${esc(d.question)}</strong></div>
-                <div class="d-ctx">${esc(d.context)}</div>
-                ${d.defaultPosition ? `<div class="d-def">提案：${esc(d.defaultPosition)}</div>` : ''}
-              </div>`,
-            )
-            .join('')}
-        </div>`
-      : verdict === 'ready_for_human'
-        ? `<div class="decision-box empty">
-            <div class="section-label">
-              <span>人間が決めること</span>
-              <span class="tag ok">追加の意思決定なし</span>
-            </div>
-            <div>要求・要件を満たし、今回変更の機械検証を通過しました。実物を見て期待どおりなら決裁してください。</div>
-          </div>`
-        : '';
-
   const gateHtml =
     observation.gateChanges.length > 0
-      ? `<div class="section">
-          <div class="section-label">
-            <span>保護ゲート変更の機械検知（要確認）</span>
-            <span class="tag warn">${observation.gateChanges.length}ファイル</span>
-          </div>
+      ? `<div class="sub-block">
+          <div class="sub-label warn">保護ゲート変更を検知（${observation.gateChanges.length}ファイル）</div>
           ${observation.gateChanges
             .map(
               (g) => `<details class="gate-box" open>
@@ -146,14 +127,13 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
       : '';
 
   const activeProbes = probes.filter((p) => !preexistingProbes.includes(p));
-  const allVerificationGreen =
-    verdict === 'ready_for_human' && observation.gateChanges.length === 0;
+  const sideEffectsGreen = verdict === 'ready_for_human' && observation.gateChanges.length === 0;
 
-  const verificationDetailHtml = `
+  const sideEffectsTable = `
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>検証項目</th><th>変更前</th><th>変更後 / 観測値</th><th>出所</th></tr>
+          <tr><th>確認した領域</th><th>変更前</th><th>変更後 / 観測値</th><th>出所</th></tr>
         </thead>
         <tbody>
           ${
@@ -166,10 +146,10 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
                 </tr>`
               : ''
           }
-          ${card.claims
+          ${assessment.sideEffectChecks
             .map(
               (c) => `<tr>
-                <td>${esc(c.claim)}</td>
+                <td>${esc(c.area)}</td>
                 <td class="mono">${esc(c.before)}</td>
                 <td class="${c.status}">${esc(c.after)}</td>
                 <td class="mono">${esc(c.source)}</td>
@@ -198,25 +178,27 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
       .join('')}
   `;
 
-  const verificationSectionHtml = `<details class="verify-panel ${allVerificationGreen ? 'green' : 'open'}" ${allVerificationGreen ? '' : 'open'}>
-    <summary>
-      <span>【Verification】壊れていないこと・退行ゼロの機械検証</span>
-      <span class="mono ${allVerificationGreen ? 'pass' : 'fail'}">${
-        allVerificationGreen
-          ? `PASS（gate無改変 / probe ${activeProbes.length}本通過）`
-          : verdict === 'bounce_to_impl'
-            ? 'FAIL（反例あり）'
-            : '要確認'
-      }</span>
-    </summary>
-    <div class="verify-body">
-      ${gateHtml}
-      ${verificationDetailHtml}
-    </div>
-  </details>`;
+  const decisionsHtml =
+    assessment.humanDecisions.length > 0
+      ? `<div class="decision-box">
+          <div class="section-label">
+            <span>決裁者が確認・判断する点</span>
+            <span class="tag">${assessment.humanDecisions.length}件</span>
+          </div>
+          ${assessment.humanDecisions
+            .map(
+              (d) => `<div class="decision-item">
+                <div class="d-head"><span class="badge layer-c">${esc(d.kind)}</span> <strong>${esc(d.question)}</strong></div>
+                <div class="d-ctx">${esc(d.context)}</div>
+                ${d.defaultPosition ? `<div class="d-def">検収所見：${esc(d.defaultPosition)}</div>` : ''}
+              </div>`,
+            )
+            .join('')}
+        </div>`
+      : '';
 
   const preexistingItems = [
-    ...card.preexistingBugs.map((b) => ({
+    ...assessment.preexistingBugs.map((b) => ({
       title: b.suggestedIssueTitle ?? b.title,
       detail: `${b.repro}（BASE ${b.baseSha.slice(0, 7)} で同一再現）`,
     })),
@@ -230,7 +212,7 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
     preexistingItems.length > 0
       ? `<div class="preexisting-box">
           <div class="section-label">
-            <span>BASE から存在する既存バグ（別Issue起票候補・今回PRは止めない）</span>
+            <span>今回の副作用ではない既存バグ（別Issue起票候補）</span>
             <span class="tag">${preexistingItems.length}件</span>
           </div>
           <ul>
@@ -240,16 +222,13 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
       : '';
 
   const promoItems = [
-    ...card.promotionCandidates,
+    ...assessment.promotionCandidates,
     ...probes.map((p) => p.promoteToRepoTest).filter((x): x is string => Boolean(x)),
   ];
   const promoHtml =
     promoItems.length > 0
-      ? `<div class="section">
-          <div class="section-label">
-            <span>次回への還元（恒久テスト昇格候補）</span>
-            <span class="tag">${promoItems.length}件</span>
-          </div>
+      ? `<div class="sub-block">
+          <div class="sub-label">次回への還元（恒久テスト昇格候補）</div>
           <ul class="promo-list">${promoItems.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>
         </div>`
       : '';
@@ -259,7 +238,7 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Decision Card: ${shortBase}..${shortHead}</title>
+<title>出荷判定書: ${prTitleLine}</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; }
   html, body {
@@ -270,7 +249,9 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
     font-size: 13.5px;
     line-height: 1.55;
   }
-  .card {
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .sheet {
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: var(--radius, 10px);
@@ -279,7 +260,7 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
     flex-direction: column;
     gap: 14px;
   }
-  .card-head { display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  .head { display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
   .meta-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid transparent; }
   .badge.layer-a, .badge.fail { background: var(--destructive-surface); color: var(--destructive); border-color: var(--destructive); }
@@ -288,26 +269,20 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
   .badge.ok { background: var(--secondary); color: var(--success); border-color: var(--success); }
   .badge.sha { font-family: var(--font-mono, ui-monospace, monospace); background: var(--code-background); color: var(--muted-foreground); font-weight: 500; }
   h1 { margin: 0; font-size: 15.5px; font-weight: 700; line-height: 1.4; }
-  .scope { font-size: 12.5px; color: var(--muted-foreground); display: flex; flex-direction: column; gap: 2px; }
-  .scope strong { color: var(--foreground); }
-  .orig-req {
-    border-left: 3px solid var(--primary);
-    background: var(--secondary);
-    padding: 8px 12px;
-    border-radius: 0 var(--radius, 6px) var(--radius, 6px) 0;
-    font-size: 12.5px;
-  }
-  .orig-req .lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted-foreground); margin-bottom: 2px; }
+  .subtitle { font-size: 12px; color: var(--muted-foreground); }
   .banner { border-radius: var(--radius, 8px); padding: 10px 12px; font-size: 12.5px; border: 1px solid; }
   .banner.fail { background: var(--destructive-surface); border-color: var(--destructive); }
   .banner.warn { background: var(--warning-surface); border-color: var(--warning); }
   .banner ul { margin: 6px 0 0; padding-left: 18px; }
-  .section { display: flex; flex-direction: column; gap: 6px; }
-  .section-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted-foreground); }
-  .tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--code-background); color: var(--muted-foreground); text-transform: none; }
-  .tag.det { color: var(--info, var(--primary)); }
-  .tag.warn { color: var(--warning); }
-  .tag.ok { color: var(--success); }
+  .step { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .step:first-of-type { border-top: none; padding-top: 0; }
+  .step-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .step-title { font-size: 13px; font-weight: 700; color: var(--foreground); }
+  .section-label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; color: var(--muted-foreground); }
+  .tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px; background: var(--code-background); color: var(--muted-foreground); }
+  .goal-box { border-left: 3px solid var(--primary); background: var(--secondary); padding: 10px 12px; border-radius: 0 var(--radius, 6px) var(--radius, 6px) 0; white-space: pre-wrap; }
+  .req-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .non-goals { font-size: 12px; color: var(--muted-foreground); }
   .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
   .pill.ok { background: var(--secondary); color: var(--success); }
   .pill.warn { background: var(--warning-surface); color: var(--warning); }
@@ -321,6 +296,8 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
   .pass, .ok { color: var(--success); font-weight: 600; }
   .fail { color: var(--destructive); font-weight: 700; }
   .warn, .blocked_env { color: var(--warning); font-weight: 600; }
+  .sub-block { display: flex; flex-direction: column; gap: 6px; }
+  .sub-label { font-size: 11.5px; font-weight: 700; color: var(--muted-foreground); }
   .artifact-box { background: var(--code-background); border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
   .artifact-title { font-weight: 600; font-size: 12.5px; }
   .artifact-cap { font-size: 12px; color: var(--muted-foreground); }
@@ -328,67 +305,82 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
   .ba-col { display: flex; flex-direction: column; gap: 4px; }
   .ba-label { font-size: 11px; font-weight: 600; color: var(--muted-foreground); font-family: var(--font-mono, ui-monospace, monospace); }
   .artifact-box img { max-width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--border); }
+  .rev-line { font-size: 12.5px; color: var(--muted-foreground); }
+  .rev-line strong { color: var(--foreground); }
+  .verify-panel { border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 10px 12px; background: var(--secondary); }
+  .verify-panel summary { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; }
+  .verify-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
   .probe-box { background: var(--code-background); border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 10px 12px; font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
   .probe-box.fail { background: var(--destructive-surface); border-color: var(--destructive); }
   .probe-box.blocked_env { background: var(--warning-surface); border-color: var(--warning); }
   .probe-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .cmd { color: var(--muted-foreground); word-break: break-all; }
-  .ce-list { margin: 4px 0 0; padding-left: 18px; }
+  .ce-list, .promo-list, .preexisting-box ul { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
   .gate-box { background: var(--warning-surface); border: 1px solid var(--warning); border-radius: var(--radius, 8px); padding: 8px 10px; }
   .gate-box summary { cursor: pointer; font-weight: 600; }
   .diff { margin: 4px 0 0; padding: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; white-space: pre-wrap; word-break: break-word; }
   .decision-box { background: var(--secondary); border: 1px solid var(--primary); border-radius: var(--radius, 8px); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .decision-box.empty { border-color: var(--border); }
   .decision-item { display: flex; flex-direction: column; gap: 3px; padding-top: 6px; border-top: 1px solid var(--border); }
   .decision-item:first-of-type { border-top: none; padding-top: 0; }
   .d-ctx { font-size: 12.5px; color: var(--muted-foreground); }
   .d-def { font-size: 12px; color: var(--foreground); }
-  .verify-panel { border: 1px solid var(--border); border-radius: var(--radius, 8px); padding: 10px 12px; background: var(--secondary); }
-  .verify-panel summary { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; }
-  .verify-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
   .preexisting-box { background: var(--code-background); border: 1px dashed var(--border); border-radius: var(--radius, 8px); padding: 10px 12px; font-size: 12.5px; }
-  .preexisting-box ul, .promo-list { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; }
   .rollback-box { background: var(--warning-surface); border: 1px solid var(--warning); border-radius: var(--radius, 8px); padding: 10px 12px; font-size: 12.5px; }
 </style>
 </head>
 <body>
-<div class="card">
-  <div class="card-head">
+<div class="sheet">
+  <div class="head">
     <div class="meta-row">
       <span class="badge ${layerClass}">${esc(observation.highestLayer.label)}</span>
       <span class="badge sha">${shortBase} → ${shortHead}</span>
       ${verdictBadge}
       <span class="badge layer-c">${observation.totals.files} files (+${observation.totals.additions} / -${observation.totals.deletions})</span>
     </div>
-    <h1>判断：${esc(card.decision)}</h1>
-    <div class="orig-req">
-      <div class="lbl">元の要求（Original Request）</div>
-      <div>${esc(card.originalRequest)}</div>
-    </div>
-    <div class="scope">
-      <div><strong>範囲：</strong>${esc(card.scope)}</div>
-      <div><strong>戻し方：</strong>${esc(card.reversibility)}</div>
-    </div>
+    <h1>出荷判定書 — ${prTitleLine}</h1>
+    <div class="subtitle">独立検収役 → 決裁者（PR マージ直前） ｜ 正本：${issueRef}</div>
   </div>
 
   ${bannerHtml}
 
-  <div class="section">
-    <div class="section-label">
-      <span>【Validation】要求・要件との突き合わせ</span>
-      <span class="tag det">${card.requirements.length}要件</span>
+  <div class="step">
+    <div class="step-head">
+      <div class="step-title">① 何がしたかったのか（要求）</div>
+      <span class="tag">${issueRef} から直読み</span>
+    </div>
+    <div class="goal-box">${esc(issue.goal)}</div>
+  </div>
+
+  <div class="step">
+    <div class="step-head">
+      <div class="step-title">② どういう要件を設定したか（要件・対象外）</div>
+      <span class="tag">${issue.requirements.length}要件</span>
+    </div>
+    <ul class="req-list">
+      ${issue.requirements.map((r) => `<li><span class="mono">${esc(r.id)}</span>：${esc(r.text)}</li>`).join('')}
+    </ul>
+    ${
+      issue.nonGoals.length > 0
+        ? `<div class="non-goals"><strong>対象外（作らないこと）：</strong>${issue.nonGoals.map(esc).join(' ／ ')}</div>`
+        : ''
+    }
+  </div>
+
+  <div class="step">
+    <div class="step-head">
+      <div class="step-title">③ その要件は実際に満たされているか（達成確認）</div>
+      <span class="tag">${mergedRequirements.filter((r) => r.status === 'met').length} / ${mergedRequirements.length} 充足</span>
     </div>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>ID</th><th>要求 / 要件</th><th>判定</th><th>実物での根拠・過不足</th></tr>
+          <tr><th>ID</th><th>判定</th><th>実機での確認根拠・過不足</th></tr>
         </thead>
         <tbody>
-          ${card.requirements
+          ${mergedRequirements
             .map(
               (r) => `<tr>
                 <td class="mono">${esc(r.id)}</td>
-                <td>${esc(r.requirement)}</td>
                 <td>${reqStatusBadge(r.status)}</td>
                 <td>${esc(r.evidence)}${r.note ? `<div class="d-ctx">${esc(r.note)}</div>` : ''}</td>
               </tr>`,
@@ -397,20 +389,41 @@ export function renderDecisionCardHtml(validated: ValidatedDecisionCard): string
         </tbody>
       </table>
     </div>
+    ${artifactsHtml}
   </div>
 
-  ${artifactsHtml}
+  <div class="step">
+    <div class="step-head">
+      <div class="step-title">④ 副作用はないか（影響・退行・可逆性）</div>
+      <span class="tag">${observation.highestLayer.label}</span>
+    </div>
+    <div class="rev-line"><strong>戻し方：</strong>${esc(assessment.reversibility)}</div>
+    <div class="rev-line"><strong>テスト変更：</strong>追加 ${observation.testsSummary.added.length} ／ 改変 ${observation.testsSummary.modified.length} ／ 削除 ${observation.testsSummary.deleted.length}</div>
+    ${gateHtml}
+    <details class="verify-panel" ${sideEffectsGreen ? '' : 'open'}>
+      <summary>
+        <span>既存機能・ゲート・独立プローブの確認結果</span>
+        <span class="mono ${sideEffectsGreen ? 'pass' : 'fail'}">${
+          sideEffectsGreen
+            ? `PASS（退行ゼロ / ゲート無改変 / probe ${activeProbes.length}本通過）`
+            : verdict === 'bounce_to_impl'
+              ? 'FAIL（副作用・反例あり）'
+              : '要確認'
+        }</span>
+      </summary>
+      <div class="verify-body">${sideEffectsTable}</div>
+    </details>
+    ${preexistingHtml}
+    ${promoHtml}
+  </div>
+
   ${decisionsHtml}
 
   ${
     rollbackTriggerRequired && verdict === 'ready_for_human'
-      ? `<div class="rollback-box"><strong>危険領域ゲート（承認前に人間の言葉で1行）：</strong>不可逆領域または保護ゲートに触れています。承認時、「どの兆候が出たら切り戻すか」を自分の言葉で1行残してください。</div>`
+      ? `<div class="rollback-box"><strong>危険領域ゲート（決裁前に1行）：</strong>不可逆領域または保護ゲートに触れています。マージ前に「どの兆候が出たら切り戻すか」を決裁者の言葉で1行残してください。</div>`
       : ''
   }
-
-  ${verificationSectionHtml}
-  ${preexistingHtml}
-  ${promoHtml}
 </div>
 </body>
 </html>`;

@@ -1,43 +1,35 @@
 ---
 name: define-promise
-description: Turn a rough 1-line issue or request into separated Validation requirements (Why/What) and Verification invariants (How-not-to-break) BEFORE implementation begins.
+description: Collaboratively clarify a rough request with the human into ① Goal (何がしたかったか) and ② Requirements (R1..Rn + Non-Goals + Invariants), then file the structured GitHub Issue as the Single Source of Truth.
 ---
 
-# Define Promise（要求・要件と不変条件を実装前に固定する）
+# Define Promise（対話で要求・要件を固め、GitHub Issue を正本として切る）
 
-実装を始める前に、**Validation（何を作れば欲しかったものになるか）** と **Verification（何を壊してはいけないか）** を分けて固定するスキル。
+実装前に人間と対話しながら、**① 何がしたかったのか（要求）** と **② どういう要件を設定するか（要件・対象外・不変条件）** を整理し、GitHub Issue に起票するスキル。
 
 ## 原則
-- **起票は雑な1行でよい**。原文をそのまま残した上で、要件へ分解する。
-- **実装より先に固定する**（実装に合わせて要件や正解を後付けさせない）。
-- **人間に質問するのは「不可逆な変更」または「要件解釈で体験が割れる点」だけ**。可逆かつ自明な細部で人間の時間を奪わない。
+- **正本は GitHub Issue**。ここに書いた①②を後段の検収役がそのまま直読みするため、曖昧さや実装手段の混入を避ける。
+- **①要求には「どう作るか」を書かない**。達成したい状態・解決したい困りごとを書く。
+- **②要件は `R1:`, `R2:` で番号を振る**。後段の `wf sheet` が全要件の達成確認を機械チェックする。
+- **確認するのは「不可逆な影響」または「体験が割れる分岐」だけ**。
 
 ## 手順
-1. 対象リポジトリの `AGENTS.md`（または `policies/<repo>.json`）を読み、不可逆階層（Layer A / B / C）と既存不変条件を把握する。
-2. 依頼文から **Validation（要求・要件）** と **Verification（不変条件）** を分けて書き出す：
-   - **元の要求（原文）**：ユーザーの言葉を変えずに保存する。
-   - **要件リスト（R1, R2, ...）**：誰のどんな体験・挙動がどう変わるべきか（対象外・作らないことも1行で切る）。
-   - **実物での確認方法（Validation 証跡）**：Before / After で何を並べて見れば「欲しかったのはこれだ」と言えるか（スクショ・実CLI出力・操作手順）。
-   - **壊れてはいけない不変条件（Verification）**：永続化・契約・互換性・同時実行など（最大3つ）。バグ修正なら「修正前に失敗する再現例」を必ず1つ含める。
-3. **人間への事前確認が必要か判定する**：
-   - Layer A（不可逆）または要件解釈・UX手触りの分岐がある場合 → **具体例ベースの2〜3択だけを聞いて合意を取ってから実装へ渡す**。
-   - Layer C かつ解釈が1通りに決まる場合 → そのまま固定して実装へ渡す。
+1. 対象リポジトリの `AGENTS.md`（または `policies/<repo>.json`）を読み、Layer A/B/C と既存制約を把握する。
+2. 人間の雑な相談から、下書きの Issue 本文（下記フォーマット）を作って提示し、分岐がある点だけ 2〜3 択で聞く。
+3. 合意が取れたら `gh issue create` で GitHub Issue を起票し、Issue 番号と URL を返す。
 
-## 出力フォーマット（Promise）
+## GitHub Issue テンプレート（`wf sheet` が直読みする正本フォーマット）
 ```markdown
-## Promise
-### Validation（正しいものを作っているか）
-- **元の要求（原文）**: ...
-- **要件**:
-  - R1: ...
-  - R2: ...
-- **対象外（作らないこと）**: ...
-- **実物確認（Before/After 証跡）**: ...
+## 何がしたかったのか（要求）
+（どんな困りごとを解決し、どういう状態を達成したいか。実装手段は書かない）
 
-### Verification（壊れていないか）
-- **不可逆性見込み**: Layer A / B / C（理由）
-- **不変条件**:
-  1. ...
-- **再現・受入例**: [修正前失敗 → 修正後成功] ...
-- **人間への事前質問（該当する場合のみ）**: ...
+## 要件
+- R1: ...
+- R2: ...
+
+## 対象外
+- ...
+
+## 壊れてはいけないこと
+- ...
 ```

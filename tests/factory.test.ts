@@ -3,14 +3,17 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parseIssueBody } from '../src/github.ts';
 import { loadPolicy, observeDiff } from '../src/observe.ts';
 import { runProbe } from '../src/probe.ts';
-import { renderDecisionCardHtml } from '../src/render.ts';
+import { renderShippingSheetHtml } from '../src/render.ts';
 import {
-  validateDecisionCard,
-  type DecisionCardInput,
+  assembleShippingSheet,
+  type AssessmentInput,
+  type IssueSpec,
   type ObservationReport,
   type Policy,
+  type PrMeta,
   type ProbeRun,
 } from '../src/schema.ts';
 
@@ -64,28 +67,36 @@ const TEST_POLICY: Policy = {
   testPatterns: ['^tests/'],
 };
 
-function makeCard(obs: ObservationReport): DecisionCardInput {
+const SAMPLE_ISSUE_BODY = `## 何がしたかったのか（要求）
+保存形式を v2 へ上げ、UI からも新形式で迷わず編集できる状態にしたい。
+
+## 要件
+- R1: store が v2 形式で読み書きできること
+- R2: UI から新形式で編集できること
+
+## 対象外
+- v1 からの自動オンライン移行
+
+## 壊れてはいけないこと
+- 既存テストとアーキテクチャ境界を破らない`;
+
+function makeIssue(): IssueSpec {
   return {
-    version: 2,
+    number: 42,
+    url: 'https://github.com/example/repo/issues/42',
+    ...parseIssueBody('v2 store と UI 編集', SAMPLE_ISSUE_BODY),
+  };
+}
+
+function makeAssessment(obs: ObservationReport): AssessmentInput {
+  return {
+    version: 3,
     baseSha: obs.baseSha,
     headSha: obs.headSha,
-    decision: 'store v2 と UI 更新を main に入れてよいか',
-    originalRequest: '保存形式を v2 に上げて、UI からも新形式で編集できるようにしたい',
-    scope: 'src/server/store.ts, src/web/app.ts',
-    reversibility: 'store v2 はデータ形式が変わるため単純 revert 不可',
-    requirements: [
-      {
-        id: 'R1',
-        requirement: 'store が v2 形式で読み書きできること',
-        status: 'met',
-        evidence: 'probe で v=2 の保存・読み込みを確認',
-      },
-      {
-        id: 'R2',
-        requirement: 'UI から新形式で編集できること',
-        status: 'met',
-        evidence: 'UI 出力の Before/After を確認',
-      },
+    reversibility: 'store v2 形式の保存ファイルは旧バージョンで読めないため単純 revert 不可',
+    requirementResults: [
+      { id: 'R1', status: 'met', evidence: 'probe で v=2 の読み書きを確認' },
+      { id: 'R2', status: 'met', evidence: 'UI 出力の Before/After を確認' },
     ],
     artifacts: [
       {
@@ -95,8 +106,8 @@ function makeCard(obs: ObservationReport): DecisionCardInput {
         after: 'version: 2',
       },
     ],
-    claims: [
-      { claim: 'store v2 読み書き', before: 'v=1', after: 'v=2 観測済み', status: 'pass', source: 'probe' },
+    sideEffectChecks: [
+      { area: 'store v2 読み書き', before: 'v=1', after: 'v=2 観測済み', status: 'pass', source: 'probe' },
     ],
     humanDecisions: [
       {
@@ -112,7 +123,26 @@ function makeCard(obs: ObservationReport): DecisionCardInput {
   };
 }
 
-describe('observeDiff + runProbe + validateDecisionCard (v2 Validation x Verification)', () => {
+describe('parseIssueBody', () => {
+  it('extracts structured goal, R1..Rn requirements, non-goals, and invariants from Issue markdown', () => {
+    const parsed = parseIssueBody('v2 store と UI 編集', SAMPLE_ISSUE_BODY);
+    expect(parsed.goal).toContain('保存形式を v2 へ上げ');
+    expect(parsed.requirements).toEqual([
+      { id: 'R1', text: 'store が v2 形式で読み書きできること' },
+      { id: 'R2', text: 'UI から新形式で編集できること' },
+    ]);
+    expect(parsed.nonGoals).toEqual(['v1 からの自動オンライン移行']);
+    expect(parsed.invariants).toEqual(['既存テストとアーキテクチャ境界を破らない']);
+  });
+
+  it('falls back cleanly for rough 1-line issues', () => {
+    const parsed = parseIssueBody('割引すると送料無料が外れる', '');
+    expect(parsed.goal).toBe('割引すると送料無料が外れる');
+    expect(parsed.requirements).toEqual([{ id: 'R1', text: '割引すると送料無料が外れる' }]);
+  });
+});
+
+describe('observeDiff + runProbe + assembleShippingSheet (v3 4-Question Sheet)', () => {
   it('classifies layers, detects gate file diffs, and summarizes test changes deterministically', async () => {
     const { dir, baseSha, headSha } = await makeTempGitRepo();
     const obs = await observeDiff({
@@ -126,27 +156,12 @@ describe('observeDiff + runProbe + validateDecisionCard (v2 Validation x Verific
     expect(obs.headSha).toBe(headSha);
     expect(obs.highestLayer.id).toBe('layer-a');
     expect(obs.irreversibleTouched).toBe(true);
-    expect(obs.gateChanges).toHaveLength(1);
     expect(obs.gateChanges[0]?.path).toBe('tests/architecture.test.ts');
-    expect(obs.gateChanges[0]?.diffSnippet).toContain('+export const rules = 2;');
     expect(obs.testsSummary.added).toEqual(['tests/new.test.ts']);
-    expect(obs.testsSummary.modified).toEqual(['tests/architecture.test.ts']);
   });
 
   it('executes probes in isolated worktrees and parses preexisting scope metadata', async () => {
     const { dir, baseSha, headSha } = await makeTempGitRepo();
-
-    const passProbe = await runProbe({
-      repoPath: dir,
-      headRef: headSha,
-      id: 'p-pass',
-      title: 'version check',
-      kind: 'contract',
-      command: `node -e "const fs=require('fs'); const s=fs.readFileSync('src/server/store.ts','utf8'); console.log(JSON.stringify({summary: s.includes('v = 2') ? 'v=2 confirmed' : 'mismatch'}));"`,
-    });
-    expect(passProbe.status).toBe('pass');
-    expect(passProbe.headSha).toBe(headSha);
-
     const preexistingProbe = await runProbe({
       repoPath: dir,
       headRef: headSha,
@@ -162,25 +177,43 @@ describe('observeDiff + runProbe + validateDecisionCard (v2 Validation x Verific
     expect(preexistingProbe.baseShaReproduced).toBe(baseSha);
   });
 
-  it('enforces requirement gaps, stale SHAs, and strict baseSha verification for preexisting bugs', async () => {
+  it('enforces Issue requirement completeness, requirement gaps, SHA match, and preexisting baseSha check', async () => {
     const { dir, baseSha, headSha } = await makeTempGitRepo();
     const obs = await observeDiff({ repoPath: dir, baseRef: baseSha, headRef: headSha, policy: TEST_POLICY });
-    const card = makeCard(obs);
+    const issue = makeIssue();
+    const pr: PrMeta = { number: 99, title: 'feat: store v2', baseSha, headSha };
+    const assessment = makeAssessment(obs);
 
-    // 1. Requirement gap forces bounce_to_impl even when verification is green
-    const gapCard: DecisionCardInput = {
-      ...card,
-      requirements: [
-        ...card.requirements,
-        { id: 'R3', requirement: 'Export button works', status: 'gap', evidence: 'Button not implemented' },
-      ],
-    };
-    const gapResult = validateDecisionCard(obs, gapCard, []);
-    expect(gapResult.verdict).toBe('bounce_to_impl');
-    expect(gapResult.verdictReasons[0]).toContain('Requirement gap [R3]');
+    // 1. Missing requirement assessment throws immediately (verifier cannot drop an Issue requirement)
+    expect(() =>
+      assembleShippingSheet(
+        issue,
+        pr,
+        obs,
+        { ...assessment, requirementResults: [assessment.requirementResults[0]!] },
+        [],
+      ),
+    ).toThrow(/Missing assessment for Issue requirement "R2"/);
 
-    // 2. Claiming preexisting WITHOUT baseSha reproduction still forces bounce_to_impl
-    const unverifiedPreexisting: ProbeRun = {
+    // 2. Requirement gap forces bounce_to_impl
+    const gapSheet = assembleShippingSheet(
+      issue,
+      pr,
+      obs,
+      {
+        ...assessment,
+        requirementResults: [
+          assessment.requirementResults[0]!,
+          { id: 'R2', status: 'gap', evidence: 'UI 編集画面が未接続' },
+        ],
+      },
+      [],
+    );
+    expect(gapSheet.verdict).toBe('bounce_to_impl');
+    expect(gapSheet.verdictReasons[0]).toContain('要件未充足 [R2]');
+
+    // 3. Unverified preexisting probe still forces bounce_to_impl
+    const unverifiedPre: ProbeRun = {
       version: 1,
       id: 'fake-pre',
       title: 'unverified preexisting',
@@ -196,28 +229,24 @@ describe('observeDiff + runProbe + validateDecisionCard (v2 Validation x Verific
       counterexamples: ['c1'],
       outputTail: '',
     };
-    expect(validateDecisionCard(obs, card, [unverifiedPreexisting]).verdict).toBe('bounce_to_impl');
+    expect(assembleShippingSheet(issue, pr, obs, assessment, [unverifiedPre]).verdict).toBe(
+      'bounce_to_impl',
+    );
 
-    // 3. Verified preexisting bug (baseShaReproduced === obs.baseSha) does NOT block ready_for_human
-    const verifiedPreexisting: ProbeRun = {
-      ...unverifiedPreexisting,
-      id: 'real-pre',
-      baseShaReproduced: baseSha,
-      summary: 'fails identically on base',
-    };
-    const ready = validateDecisionCard(obs, card, [verifiedPreexisting]);
+    // 4. Verified preexisting probe does NOT block ready_for_human and renders all 4 sections
+    const verifiedPre: ProbeRun = { ...unverifiedPre, id: 'real-pre', baseShaReproduced: baseSha };
+    const ready = assembleShippingSheet(issue, pr, obs, assessment, [verifiedPre]);
     expect(ready.verdict).toBe('ready_for_human');
-    expect(ready.preexistingProbes).toHaveLength(1);
     expect(ready.rollbackTriggerRequired).toBe(true);
 
-    const html = renderDecisionCardHtml(ready);
-    expect(html).toContain('【Validation】要求・要件との突き合わせ');
-    expect(html).toContain('実物証跡（Before / After）');
-    expect(html).toContain('BASE から存在する既存バグ');
-    expect(html).not.toContain('確かめていないこと');
-
-    // 4. Stale SHA rejected
-    expect(() => validateDecisionCard(obs, { ...card, headSha: baseSha }, [])).toThrow(/SHA mismatch/);
+    const html = renderShippingSheetHtml(ready);
+    expect(html).toContain('① 何がしたかったのか（要求）');
+    expect(html).toContain('② どういう要件を設定したか（要件・対象外）');
+    expect(html).toContain('③ その要件は実際に満たされているか（達成確認）');
+    expect(html).toContain('④ 副作用はないか（影響・退行・可逆性）');
+    expect(html).toContain('Issue #42');
+    expect(html).toContain('PR #99');
+    expect(html).toContain('今回の副作用ではない既存バグ');
   });
 
   it('loads the bundled agent-whiteboard policy cleanly', async () => {

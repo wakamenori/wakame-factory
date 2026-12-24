@@ -102,9 +102,42 @@ export const ProbeRunSchema = z.object({
 
 export type ProbeRun = z.infer<typeof ProbeRunSchema>;
 
-export const RequirementCheckSchema = z.object({
+/** ① & ② Source of Truth: fetched directly from GitHub Issue (never authored by the verifier). */
+export const IssueSpecSchema = z.object({
+  number: z.number().int().positive().optional(),
+  url: z.string().url().optional(),
+  title: z.string().min(1),
+  goal: z.string().min(1),
+  requirements: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().min(1),
+      }),
+    )
+    .min(1),
+  nonGoals: z.array(z.string()).default([]),
+  invariants: z.array(z.string()).default([]),
+  rawBody: z.string().default(''),
+});
+
+export type IssueSpec = z.infer<typeof IssueSpecSchema>;
+
+/** ③ Source of Truth: fetched directly from GitHub PR (or resolved from git refs). */
+export const PrMetaSchema = z.object({
+  number: z.number().int().positive().optional(),
+  title: z.string().optional(),
+  url: z.string().url().optional(),
+  headRefName: z.string().optional(),
+  baseSha: ShaSchema,
+  headSha: ShaSchema,
+  isDraft: z.boolean().optional(),
+});
+
+export type PrMeta = z.infer<typeof PrMetaSchema>;
+
+export const RequirementResultSchema = z.object({
   id: z.string().min(1),
-  requirement: z.string().min(1),
   status: z.enum(['met', 'partial', 'gap', 'scope_cut']),
   evidence: z.string().min(1),
   note: z.string().optional(),
@@ -118,8 +151,8 @@ export const ArtifactSchema = z.object({
   after: z.string().min(1),
 });
 
-export const ClaimRowSchema = z.object({
-  claim: z.string().min(1),
+export const SideEffectCheckSchema = z.object({
+  area: z.string().min(1),
   before: z.string().default('—'),
   after: z.string().min(1),
   status: z.enum(['pass', 'fail', 'warn']),
@@ -127,10 +160,9 @@ export const ClaimRowSchema = z.object({
 });
 
 export const HumanDecisionSchema = z.object({
-  kind: z.enum(['tradeoff', 'policy', 'taste', 'irreversibility', 'requirement_fit']),
+  kind: z.enum(['requirement_fit', 'tradeoff', 'policy', 'taste', 'irreversibility']),
   question: z.string().min(1),
   context: z.string().min(1),
-  options: z.array(z.string().min(1)).min(2).optional(),
   defaultPosition: z.string().optional(),
 });
 
@@ -141,51 +173,62 @@ export const PreexistingBugSchema = z.object({
   suggestedIssueTitle: z.string().optional(),
 });
 
-export const DecisionCardInputSchema = z.object({
-  version: z.literal(2),
+/** Independent Assessor output: ONLY records ③ requirement attainment & ④ side-effect findings. */
+export const AssessmentInputSchema = z.object({
+  version: z.literal(3),
   baseSha: ShaSchema,
   headSha: ShaSchema,
-  decision: z.string().min(1),
-  originalRequest: z.string().min(1),
-  scope: z.string().min(1),
   reversibility: z.string().min(1),
-  requirements: z.array(RequirementCheckSchema).min(1),
+  requirementResults: z.array(RequirementResultSchema).min(1),
   artifacts: z.array(ArtifactSchema).default([]),
-  claims: z.array(ClaimRowSchema).min(1),
+  sideEffectChecks: z.array(SideEffectCheckSchema).min(1),
   humanDecisions: z.array(HumanDecisionSchema).default([]),
   preexistingBugs: z.array(PreexistingBugSchema).default([]),
   blockedEnvironmentReasons: z.array(z.string().min(1)).default([]),
   promotionCandidates: z.array(z.string().min(1)).default([]),
 });
 
-export type DecisionCardInput = z.infer<typeof DecisionCardInputSchema>;
+export type AssessmentInput = z.infer<typeof AssessmentInputSchema>;
 
-export const CardVerdictSchema = z.enum(['ready_for_human', 'bounce_to_impl', 'blocked_env']);
-export type CardVerdict = z.infer<typeof CardVerdictSchema>;
+export const SheetVerdictSchema = z.enum(['ready_for_human', 'bounce_to_impl', 'blocked_env']);
+export type SheetVerdict = z.infer<typeof SheetVerdictSchema>;
 
-export interface ValidatedDecisionCard {
-  verdict: CardVerdict;
-  verdictReasons: string[];
-  rollbackTriggerRequired: boolean;
-  observation: ObservationReport;
-  probes: ProbeRun[];
-  preexistingProbes: ProbeRun[];
-  card: DecisionCardInput;
+export interface MergedRequirementRow {
+  id: string;
+  text: string;
+  status: 'met' | 'partial' | 'gap' | 'scope_cut';
+  evidence: string;
+  note?: string;
 }
 
-export function validateDecisionCard(
+export interface AssembledShippingSheet {
+  verdict: SheetVerdict;
+  verdictReasons: string[];
+  rollbackTriggerRequired: boolean;
+  issue: IssueSpec;
+  pr: PrMeta;
+  observation: ObservationReport;
+  assessment: AssessmentInput;
+  mergedRequirements: MergedRequirementRow[];
+  probes: ProbeRun[];
+  preexistingProbes: ProbeRun[];
+}
+
+export function assembleShippingSheet(
+  issue: IssueSpec,
+  pr: PrMeta,
   observation: ObservationReport,
-  card: DecisionCardInput,
+  assessment: AssessmentInput,
   probes: ProbeRun[],
-): ValidatedDecisionCard {
-  if (card.baseSha !== observation.baseSha) {
+): AssembledShippingSheet {
+  if (pr.baseSha !== observation.baseSha || assessment.baseSha !== observation.baseSha) {
     throw new Error(
-      `SHA mismatch: card.baseSha (${card.baseSha}) !== observation.baseSha (${observation.baseSha})`,
+      `baseSha mismatch: pr=${pr.baseSha}, obs=${observation.baseSha}, assessment=${assessment.baseSha}`,
     );
   }
-  if (card.headSha !== observation.headSha) {
+  if (pr.headSha !== observation.headSha || assessment.headSha !== observation.headSha) {
     throw new Error(
-      `SHA mismatch: card.headSha (${card.headSha}) !== observation.headSha (${observation.headSha})`,
+      `headSha mismatch: pr=${pr.headSha}, obs=${observation.headSha}, assessment=${assessment.headSha}`,
     );
   }
   for (const probe of probes) {
@@ -195,7 +238,7 @@ export function validateDecisionCard(
       );
     }
   }
-  for (const bug of card.preexistingBugs) {
+  for (const bug of assessment.preexistingBugs) {
     if (bug.baseSha !== observation.baseSha) {
       throw new Error(
         `Invalid preexistingBug "${bug.title}": baseSha (${bug.baseSha}) !== observation.baseSha (${observation.baseSha})`,
@@ -203,25 +246,39 @@ export function validateDecisionCard(
     }
   }
 
+  // Hard completeness gate: every requirement from the Issue MUST be accounted for
+  const resultById = new Map(assessment.requirementResults.map((r) => [r.id, r]));
+  const mergedRequirements: MergedRequirementRow[] = [];
+  for (const req of issue.requirements) {
+    const res = resultById.get(req.id);
+    if (!res) {
+      throw new Error(`Missing assessment for Issue requirement "${req.id}" (${req.text})`);
+    }
+    mergedRequirements.push({
+      id: req.id,
+      text: req.text,
+      status: res.status,
+      evidence: res.evidence,
+      note: res.note,
+    });
+  }
+
   const bounceReasons: string[] = [];
-  const blockedReasons: string[] = [...card.blockedEnvironmentReasons];
+  const blockedReasons: string[] = [...assessment.blockedEnvironmentReasons];
   const preexistingProbes: ProbeRun[] = [];
 
-  // Validation hard gate: an unmet requirement ("gap") blocks human approval
-  for (const req of card.requirements) {
+  for (const req of mergedRequirements) {
     if (req.status === 'gap') {
-      bounceReasons.push(`Requirement gap [${req.id}]: ${req.requirement} (${req.evidence})`);
+      bounceReasons.push(`要件未充足 [${req.id}]: ${req.text}（${req.evidence}）`);
     }
   }
 
-  // Verification hard gate: repo check must pass
   if (observation.checkRun && !observation.checkRun.passed) {
     bounceReasons.push(
-      `Repo check "${observation.checkRun.command}" failed (exit ${observation.checkRun.exitCode}).`,
+      `リポジトリゲート "${observation.checkRun.command}" が失敗 (exit ${observation.checkRun.exitCode})。`,
     );
   }
 
-  // Verification probes: separate introduced regressions from baseSha-verified preexisting bugs
   for (const probe of probes) {
     if (probe.status === 'fail') {
       if (probe.findingScope === 'preexisting' && probe.baseShaReproduced === observation.baseSha) {
@@ -230,24 +287,24 @@ export function validateDecisionCard(
         const count = probe.counterexamples.length;
         const scopeNote =
           probe.findingScope === 'preexisting'
-            ? ' [claimed preexisting without baseSha reproduction]'
+            ? ' [baseShaでの再現証明なし]'
             : '';
         bounceReasons.push(
-          `Probe "${probe.title}" failed${count > 0 ? ` (${count} counterexample${count > 1 ? 's' : ''})` : ''}${scopeNote}: ${probe.summary}`,
+          `独立プローブ "${probe.title}" 失敗${count > 0 ? `（反例 ${count}件）` : ''}${scopeNote}: ${probe.summary}`,
         );
       }
     } else if (probe.status === 'blocked_env') {
-      blockedReasons.push(`Probe "${probe.title}" blocked by environment: ${probe.summary}`);
+      blockedReasons.push(`プローブ "${probe.title}" が環境制約でブロック: ${probe.summary}`);
     }
   }
 
-  for (const claim of card.claims) {
-    if (claim.status === 'fail') {
-      bounceReasons.push(`Verification claim failed: ${claim.claim} (${claim.after})`);
+  for (const check of assessment.sideEffectChecks) {
+    if (check.status === 'fail') {
+      bounceReasons.push(`副作用チェック失敗: ${check.area}（${check.after}）`);
     }
   }
 
-  let verdict: CardVerdict = 'ready_for_human';
+  let verdict: SheetVerdict = 'ready_for_human';
   let verdictReasons: string[] = [];
 
   if (bounceReasons.length > 0) {
@@ -257,23 +314,24 @@ export function validateDecisionCard(
     verdict = 'blocked_env';
     verdictReasons = blockedReasons;
   } else {
-    verdictReasons = [
-      'Requirements matched and all introduced-change verification checks passed for this exact head SHA.',
-    ];
+    verdictReasons = ['全要件の達成確認と、今回変更の副作用チェックを通過しました。'];
   }
 
   const rollbackTriggerRequired =
     observation.irreversibleTouched ||
     observation.gateChanges.length > 0 ||
-    card.humanDecisions.some((d) => d.kind === 'irreversibility');
+    assessment.humanDecisions.some((d) => d.kind === 'irreversibility');
 
   return {
     verdict,
     verdictReasons,
     rollbackTriggerRequired,
+    issue,
+    pr,
     observation,
+    assessment,
+    mergedRequirements,
     probes,
     preexistingProbes,
-    card,
   };
 }

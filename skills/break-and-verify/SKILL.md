@@ -1,28 +1,27 @@
 ---
 name: break-and-verify
-description: Independently validate requirements against real Before/After artifacts AND verify invariants against exact base..head SHAs using wf observe/probe/card. Separates introduced regressions (bounce_to_impl) from base-reproduced preexisting bugs (separate issue candidates).
+description: Independent PR assessor (third-party gatekeeper). Reads ①② directly from the GitHub Issue and ③ from the PR, runs wf observe/probe to verify ③ attainment and ④ side effects, and assembles the 4-question Shipping Decision Sheet via wf sheet.
 ---
 
-# Validate & Verify（要求突合 ＋ 壊し切り）
+# Independent PR Assessor（独立検収・出荷判定書生成）
 
-実装者とは独立した立場から、対象コミット（`baseSha..headSha`）に対して **① Validation（元の要求・要件を満たしているか）** と **② Verification（壊れていないか・退行していないか）** の両輪を実機で確かめ切り、判断カードを生成するスキル。
+PR マージ直前の**独立した検収役（第三者）**として動き、GitHub Issue（①要求・②要件の正本）と GitHub PR（③差分）を突き合わせ、実機で ③達成確認と ④副作用チェックを確かめ切って出荷判定書（`wf sheet`）を生成するスキル。
 
-## 譲ってはいけないルール
-1. **PR本文・実装者の言い訳から入らない**：入力は `{Promise（元の要求・要件 R1..Rn・不変条件）, repo, baseRef, headRef, policy}` と実際の差分・実行結果のみ。
-2. **「バグハンター」だけで終わらない（Validation 最優先）**：
-   - 必ず `originalRequest` と `R1..Rn` を実物と突き合わせ、**要件の漏れ（`gap`）・過剰実装・解釈のズレ** を点検する。
-   - UI変更なら `chrome-headless-shell` で **Before / After の実スクリーンショット**、CLI変更なら **Before / After の実出力** を採取し、`artifacts` へ載せる。
-   - `gap`（未充足の要件）が1つでもあれば `wf card` が強制的に `bounce_to_impl` にする。
+## スタンスと譲ってはいけないルール
+1. **立場は常に「独立した検収役 → 決裁者（人間）」**：
+   - PR 本文や実装者の言い訳を読まない。売り込み文言（「方針どおり実装済み」「このままマージへ進めます」等）は書かない。
+   - ①要求・②要件は `wf sheet --issue <N>` が GitHub Issue から直読みするため、検収側で書き換えない。
+2. **全要件（`R1..Rn`）の達成確認 ＋ 実物 Before/After 採取**：
+   - Issue のすべての `R1..Rn` に対し、`met` / `partial` / `gap` / `scope_cut` と実機根拠を記録する（1つでも抜けると `wf sheet` がエラー、1つでも `gap` なら強制 `bounce_to_impl`）。
+   - UI 変更なら `$WF_CHROME_PATH`（`chrome-headless-shell`）で Before（`baseSha`）と After（`headSha`）の実スクショを撮り、CLI/API なら実コマンド出力を `artifacts` へ載せる。
 3. **「確かめていないこと」への逃げを禁止する**：
    - 機械で確かめられることは、既存テストに無くてもその場でプローブを書いて `wf probe` で実行する。
-   - **macOS ブラウザ実行注意**：`wf probe` が自動設定する `$WF_CHROME_PATH`（`chrome-headless-shell` 優先）を使う。通常 Chrome を使う場合も `--headless=new --no-first-run --no-default-browser-check --use-mock-keychain --disable-default-apps --disable-extensions --disable-sync` を必須とする。
-   - 物理的に環境上実行不能な場合だけ `exit 77`（`blocked_env`）で返す。
-4. **「今回導入の退行」と「BASE 既存バグ」を切り分ける**：
-   - 独立プローブで反例が出たら、**同じプローブを `baseSha` でも実行して確認する**。
-   - `headSha` だけで失敗（または今回 Promise の要件未達）→ `findingScope: "introduced"` → **`bounce_to_impl`（人間に見せず実装へ返す）**。
-   - `baseSha` でも全く同様に失敗するスコープ外の既存バグ → `--scope preexisting --base-repro <baseSha>` で記録する（今回PRは止めず、別Issue起票候補＝Cの入口としてカード下段へ分離）。
-5. **人間に見せるのは「人間しか決められない意思決定」だけ**：
-   - `humanDecisions` には `requirement_fit` / `tradeoff` / `policy` / `taste` / `irreversibility` のみを載せる。
+   - macOS でブラウザを動かすときは必ず `wf probe` が注入する `$WF_CHROME_PATH`（`chrome-headless-shell` 優先）を使う。
+   - 物理的に環境上実行不能な場合のみ `exit 77`（`blocked_env`）で返す。
+4. **今回導入の副作用 vs BASE 既存バグの厳格分離**：
+   - プローブで反例が出たら、同じプローブを `baseSha` でも実行する。
+   - `headSha` だけの退行・要件未達 → `bounce_to_impl`（人間に見せず実装へ差し戻す）。
+   - `baseSha` でも同一再現するスコープ外の既存バグ → `--scope preexisting --base-repro <baseSha>` で記録し、別 Issue 候補へ分離する（`baseSha` 一致がない限り `wf sheet` は差し戻す）。
 
 ## 手順
 
@@ -37,11 +36,7 @@ wf observe \
   --out <workdir>/obs.json
 ```
 
-### 2. Validation（要求・要件突合 ＋ 実物 Before/After 採取）
-- `originalRequest` と `R1..Rn` を1つずつ実物に対して確認し、充足（`met` / `partial` / `gap` / `scope_cut`）と過不足を記録する。
-- UI なら `$WF_CHROME_PATH` で Before（`baseSha`）と After（`headSha`）のスクリーンショットを撮り、CLI/API なら実コマンド出力を採取する。
-
-### 3. Verification（壊しに行く独立プローブ：`wf probe`）
+### 2. 実物 Before/After 採取 ＆ 独立プローブ（`wf probe`）
 ```bash
 wf probe \
   --repo <target-repo> \
@@ -53,18 +48,22 @@ wf probe \
   [--scope preexisting --base-repro <base-sha>] \
   --out <workdir>/probe-<id>.json
 ```
-※ `preexisting` 指定は `baseShaReproduced === obs.baseSha` が一致しない限り `wf card` が無効扱い（`bounce_to_impl`）にします。
 
-### 4. 判断カード生成（`wf card`）＆ 提示
-`card.json`（`DecisionCardInputSchema` v2 準拠）を作成して検証・描画する：
+### 3. 出荷判定書の組立（`wf sheet`）
+検収結果のみを書いた `assessment.json`（`AssessmentInputSchema` v3 準拠）を用意し、GitHub Issue・PR と統合する：
+
 ```bash
-wf card \
+wf sheet \
+  --repo <target-repo> \
+  --issue <issue-number> \
+  --pr <pr-number> \
   --observation <workdir>/obs.json \
-  --card <workdir>/card.json \
+  --assessment <workdir>/assessment.json \
   --probe <workdir>/probe-1.json \
-  --out <workdir>/card.html \
-  --json-out <workdir>/validated.json
+  --out <workdir>/sheet.html \
+  --json-out <workdir>/assembled.json
 ```
-- `exit 2`（`bounce_to_impl`）→ 人間に出さず、未充足要件や反例を実装へ戻す。
+
+- `exit 2`（`bounce_to_impl`）→ 人間には出さず、未充足要件や反例を実装側へ差し戻す。
 - `exit 77`（`blocked_env`）→ 承認ではなく不足環境を報告する。
-- `exit 0`（`ready_for_human`）→ T3 Code で `html_preview` → `html_render` により `card.html` を人間へ提示する。
+- `exit 0`（`ready_for_human`）→ T3 Code で `html_preview` → `html_render` により `sheet.html` を決裁者（人間）へ提示する。
