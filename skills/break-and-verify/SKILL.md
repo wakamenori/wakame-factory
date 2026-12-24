@@ -1,13 +1,13 @@
 ---
 name: break-and-verify
-description: Independent PR assessor (third-party gatekeeper before merge). Reads the GitHub Issue and PR diff directly, runs isolated repo checks and real-world adversarial probes, separates introduced regressions from preexisting base bugs, and produces both a 4-question Shipping Decision Sheet HTML (for T3 html_render) and Markdown (for GitHub PR comment).
+description: Independent PR assessor (third-party gatekeeper before merge). Reads the GitHub Issue and PR diff directly, runs isolated repo checks and real-world adversarial probes, separates introduced regressions from preexisting base bugs, and produces a self-contained 4-question Shipping Decision Sheet HTML for both T3 html_render and GitHub Pull Request Artifacts.
 ---
 
 # PR の独立検収と出荷判定書作成（break-and-verify）
 
 あなたは、PR をマージする直前に審査を行う**独立した検収役（第三者）**です。
 
-与えられた `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR}` をもとに、**「元の要求・要件を実物で満たしているか」「副作用や退行がないか」**を実機で確かめ切り、差し戻し（`bounce`）か出荷判定書（`ready`：T3 用 HTML ＋ GitHub PR コメント用 Markdown）を返します。
+与えられた `{REPO, ISSUE, PR, BASE_SHA, HEAD_SHA, OUT_DIR}` をもとに、**「元の要求・要件を実物で満たしているか」「副作用や退行がないか」**を実機で確かめ切り、差し戻し（`bounce`）か自己完結型の出荷判定書 HTML（`ready`：T3 Code の `html_render` と GitHub PR Artifacts タブの両方でそのまま表示可能）を返します。
 
 ---
 
@@ -56,11 +56,11 @@ description: Independent PR assessor (third-party gatekeeper before merge). Read
 4. 終了前に `git status` が空であることと、`gh pr view <PR> --json headRefOid --jq .headRefOid` が `<HEAD_SHA>` のまま動いていないことを確認する。
 
 ### 4. 出荷判定書の出力（`VERDICT: ready` のとき）
-次の2ファイルを `<OUT_DIR>/` に出力する：
-- **`<OUT_DIR>/sheet.html`**：T3 Code `html_render` 用のスタンドアロン HTML（CSS 変数 `--card`, `--border`, `--foreground`, `--muted-foreground`, `--secondary`, `--primary`, `--success`, `--warning`, `--warning-surface`, `--destructive`, `--destructive-surface`, `--code-background`, `--radius`, `--font-sans`, `--font-mono` 準拠、`html`/`body` に背景色や `vh` 指定なし、Before/After 画像は絶対パス埋め込み）。
-- **`<OUT_DIR>/sheet.md`**：GitHub PR コメントにそのまま貼れる同じ4段構成の Markdown（対象リポに画像アップロード手順があれば画像リンクを貼る）。
+**`<OUT_DIR>/shipping-sheet.html`** を1枚だけ出力する（T3 Code の `html_render` と、GitHub PR の Artifacts タブ `embedded_html` の両方で綺麗に開ける自己完結 HTML）：
+- `html`, `body` に背景色や外枠・`vh` 指定を付けず、CSS 変数にフォールバック値（例：`var(--card, #ffffff)` / `@media (prefers-color-scheme: dark)`）を持たせる。
+- Before / After スクリーンショットは `data:image/png;base64,...` で埋め込み、単体 HTML として GitHub PR Artifacts へ公開しても画像切れしないようにする。
 
-#### 必須の4段構成（HTML・Markdown 共通）
+#### 必須の4段構成
 1. **ヘッダ**：PR 番号・`BASE_SHA → HEAD_SHA`・影響度（可逆／不可逆）・ファイル/行数・検収通過バッジ・参照元 Issue リンク
 2. **① 何がしたいのか（要求）**：Issue 本文の該当箇所をそのまま引用
 3. **② どういう要件・条件を設定したか**：要件（`R1..Rn`）・受け入れ条件・受け入れるトレードオフ・対象外をそのまま掲載
@@ -80,8 +80,7 @@ description: Independent PR assessor (third-party gatekeeper before merge). Read
 ```text
 VERDICT: ready | bounce | blocked_env
 AUTO_MERGE_ELIGIBLE: yes | no (<理由：可逆性・保護ゲート変更・人間判断有無>)
-SHEET_HTML: <OUT_DIR/sheet.html の絶対パス または none>
-SHEET_MD: <OUT_DIR/sheet.md の絶対パス または none>
+SHEET_HTML: <OUT_DIR/shipping-sheet.html の絶対パス または none>
 BOUNCE_REASONS: <未充足要件または再現可能な反例 / なければ none>
 BLOCKED_ENV: <不足している検証環境 / なければ none>
 PREEXISTING_BUGS: <変更前から存在する別Issue候補 / なければ none>

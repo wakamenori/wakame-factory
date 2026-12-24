@@ -82,14 +82,17 @@ PR ブランチへの commit / push、PR へのコメント、マージは行わ
 - **`VERDICT: blocked_env`（環境制約で検証不能）**：
   - 承認を求めず、`BLOCKED_ENV`（不足環境と未検証範囲）をユーザーへ報告する。
 - **`VERDICT: ready`（検収通過）**：
-  1. 検収が生成した `SHEET_MD`（4段出荷判定書の Markdown）を `gh pr comment <PR> --body-file <SHEET_MD>` で PR に記録する。
+  1. 検収が生成した `SHEET_HTML`（4段出荷判定書）を `gh pr-artifact publish` で PR の Artifacts タブへ公開する（版を `HEAD_SHA` に固定）：
+     ```sh
+     gh pr-artifact publish <PR_URL> "<SHEET_HTML>#shipping-sheet" --commit <HEAD_SHA>
+     ```
   2. **自動マージ可否の判定**：以下 5 条件を**すべて**満たす場合のみ自動マージする：
      - 検収が `AUTO_MERGE_ELIGIBLE: yes` を出している（対象リポの `AGENTS.md` 上で可逆・低リスク領域）
      - 保護ゲート（CI / アーキテクチャテスト / linter 等）の変更がない
      - 出荷判定書に人間への判断・確認項目がない
      - 同じ `HEAD_SHA` で CI が緑
      - ユーザーから手動確認の指定がない
-     - → 満たす場合：`gh pr merge <PR> --merge --match-head-commit <HEAD_SHA>` で自動マージし、ユーザーへ1行＋PRリンクで事後報告する。
+     - → 満たす場合：`gh pr merge <PR> --merge --match-head-commit <HEAD_SHA>` で自動マージし、ユーザーへ1行＋PRリンク（Artifacts タブに判定書あり）で事後報告する。
   3. **人間決裁で止める場合**（上記を1つでも満たさないとき）：
      - `SHEET_HTML` を `html_preview` → `html_render` でこのスレッドへ表示し、ユーザーへ決裁（マージ／差し戻し／クローズ）を仰ぐ。
   4. `PREEXISTING_BUGS` や `TEST_PROMOTIONS` があれば、「別 Issue として起票しますか？」と短く添える。
